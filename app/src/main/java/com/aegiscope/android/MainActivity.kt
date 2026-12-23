@@ -322,6 +322,18 @@ class MainActivity : AppCompatActivity() {
             filters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply { marginEnd = dp(5) })
         }
         content.addView(filters)
+        val bulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bulk.addView(actionText("Select visible") {
+            blocked.addAll(visibleProtectionApps().map { it.packageName })
+            prefs.edit().putStringSet("blocked_packages", blocked.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+        bulk.addView(actionText("Clear visible") {
+            blocked.removeAll(visibleProtectionApps().map { it.packageName }.toSet())
+            prefs.edit().putStringSet("blocked_packages", blocked.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        content.addView(bulk, params(7, 2))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
         content.addView(list, params(10, 0))
         fillProtectionRows(list)
@@ -335,6 +347,15 @@ class MainActivity : AppCompatActivity() {
         secondary(content, "Stop network blocking") { stopFirewall() }
         val error = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
         if (error.isNotBlank()) content.addView(info("Firewall message", error, AMBER), params(8, 0))
+    }
+
+    private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
+        (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
+        when (protectFilter) {
+            "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
+            "Selected" -> app.packageName in blocked
+            else -> true
+        }
     }
 
     private fun refreshProtectionRows() {
