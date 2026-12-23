@@ -3,6 +3,7 @@ package com.aegiscope.android
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
@@ -24,12 +25,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
     private lateinit var scanner: AppScanner
     private lateinit var content: LinearLayout
     private lateinit var apps: List<AppInfo>
     private val blocked = linkedSetOf<String>()
+    private val iconCache = HashMap<String, Drawable>()
     private var tab = "Home"
     private var query = ""
     private var filter = "All"
@@ -45,10 +50,31 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = SURFACE
+        window.navigationBarColor = SURFACE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         scanner = AppScanner(this)
         blocked.addAll(prefs.getStringSet("blocked_packages", emptySet()).orEmpty())
         apps = scanner.scanInstalledApps()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            clipToPadding = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(0, bars.top, 0, maxOf(bars.bottom, ime.bottom))
+            insets
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(20), dp(13)); setBackgroundColor(SURFACE)
@@ -72,7 +98,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(dp(6), dp(7), dp(6), dp(7)); setBackgroundColor(SURFACE); tag = "bottom_nav"
+            setPadding(dp(6), dp(5), dp(6), dp(5)); setBackgroundColor(SURFACE); tag = "bottom_nav"
+            minimumHeight = dp(68)
         }
         root.addView(nav)
         setContentView(root)
@@ -81,7 +108,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::scanner.isInitialized) { apps = scanner.scanInstalledApps(); if (::content.isInitialized) render() }
+        // Do not rescan hundreds of packages on every return to the foreground.
+        // Inventory refresh is explicit via the Rescan action in App Intelligence.
     }
 
     private fun render() {
@@ -98,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             }
             item.addView(label(pair.second, 23, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, true))
             item.addView(label(pair.first, 11, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings"))
-            nav.addView(item, LinearLayout.LayoutParams(0, dp(57), 1f))
+            nav.addView(item, LinearLayout.LayoutParams(0, dp(58), 1f))
         }
     }
 
@@ -186,7 +214,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         list.addView(label(found.size.toString() + " RESULTS", 11, MUTED, true).apply { setPadding(0, dp(12), 0, dp(7)) })
-        found.forEach { app -> list.addView(appInventoryCard(app), params(0, 8)) }
+        addBatchedRows(list, found, 32, 8) { appInventoryCard(it) }
         if (found.isEmpty()) list.addView(info("No matching applications", "Try a different search or classification filter.", MUTED))
     }
 
@@ -212,7 +240,12 @@ class MainActivity : AppCompatActivity() {
         scaleType = ImageView.ScaleType.FIT_CENTER
         setPadding(dp(5), dp(5), dp(5), dp(5))
         background = rounded(SURFACE, 13)
-        setImageDrawable(try { packageManager.getApplicationIcon(packageName) } catch (_: Exception) { getDrawable(android.R.drawable.sym_def_app_icon) })
+        val cached = iconCache[packageName] ?: try {
+            packageManager.getApplicationIcon(packageName).also { iconCache[packageName] = it }
+        } catch (_: Exception) {
+            getDrawable(android.R.drawable.sym_def_app_icon)
+        }
+        setImageDrawable(cached?.constantState?.newDrawable(resources)?.mutate() ?: cached)
     }
 
     private fun assess(app: AppInfo) {
@@ -275,7 +308,7 @@ class MainActivity : AppCompatActivity() {
             (app.grantedPermissions.isNotEmpty() || app.enabledSpecialAccess.isNotEmpty())
         }.sortedByDescending { it.exposureScore }
         list.addView(label("${found.size} APPLICATIONS WITH SENSITIVE ACCESS", 10, MUTED, true).apply { setPadding(0, dp(7), 0, dp(7)) })
-        found.forEach { app ->
+        addBatchedRows(list, found, 28, 6) { app ->
             val item = card()
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
@@ -286,7 +319,7 @@ class MainActivity : AppCompatActivity() {
             line.addView(label("${app.exposureScore}/100  ›", 11, if (app.exposureScore >= 40) AMBER else TEAL, true))
             item.addView(line)
             item.setOnClickListener { assess(app) }
-            list.addView(item, params(0, 6))
+            item
         }
         if (found.isEmpty()) list.addView(info("No matching access findings", "Try another search. Applications without reviewed sensitive access are not listed here.", MUTED))
     }
@@ -349,6 +382,35 @@ class MainActivity : AppCompatActivity() {
         if (error.isNotBlank()) content.addView(info("Firewall message", error, AMBER), params(8, 0))
     }
 
+    /**
+     * Render large inventories in small chunks so switching tabs does not synchronously
+     * inflate hundreds of views and load hundreds of package icons in one UI frame.
+     */
+    private fun <T> addBatchedRows(
+        list: LinearLayout,
+        items: List<T>,
+        batchSize: Int,
+        spacing: Int,
+        createRow: (T) -> View
+    ) {
+        var index = 0
+        fun appendNext() {
+            val end = minOf(index + batchSize, items.size)
+            while (index < end) {
+                list.addView(createRow(items[index]), params(0, spacing))
+                index++
+            }
+            if (index < items.size) {
+                val remaining = items.size - index
+                list.addView(actionText("Load next ${minOf(batchSize, remaining)} of $remaining") {
+                    list.removeViewAt(list.childCount - 1)
+                    appendNext()
+                }, params(0, spacing))
+            }
+        }
+        appendNext()
+    }
+
     private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
         (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
         when (protectFilter) {
@@ -374,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             }
         }.sortedWith(compareByDescending<AppInfo> { it.packageName in blocked }.thenBy { it.appName.lowercase() })
         list.addView(label(found.size.toString() + " APPLICATIONS", 10, MUTED, true).apply { setPadding(0, dp(5), 0, dp(6)) })
-        found.forEach { app ->
+        addBatchedRows(list, found, 32, 5) { app ->
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(7), dp(8), dp(7)); background = rounded(CARD, 14)
@@ -393,7 +455,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             line.addView(sw)
-            list.addView(line, params(0, 5))
+            line
         }
         if (found.isEmpty()) list.addView(info("No applications found", "Change the search text or filter.", MUTED))
     }
