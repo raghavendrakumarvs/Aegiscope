@@ -1,0 +1,40 @@
+# Gradle and Android build output
+.gradle/
+**/build/
+local.properties
+.cxx/
+.externalNativeBuild/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Local machine / environment
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Signing material and secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+secrets.properties
+keystore.properties
+.env
+.env.*
+
+# Generated packages
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Test and profiling output
+captures/
+*.hprof
