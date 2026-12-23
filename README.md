@@ -1,80 +1,90 @@
 # Aegiscope
 
-**Android Application Intelligence & Privacy Firewall**
+**Aegiscope by 0sn1s.in**  
+**Created by Raghavendra Kumar VS**
 
-Aegiscope is an Android application that helps users identify known and probable AI apps, review sensitive permissions and Android special access, and optionally block selected apps' network traffic through a local VPN-based firewall.
+An Android application intelligence and privacy platform with three equally important capabilities:
 
-> **Current status:** Initial rebuild in progress. The `rebuild/android-foundation` branch contains the first implementation of the app inventory, AI package classification, permission assessment, privacy exposure indicator, and local drop-only VPN service. It requires successful CI build and hands-on Android testing before it can be considered a release.
+- **Application Intelligence** — discover installed applications and identify known or probable AI-related packages.
+- **Privacy Intelligence** — review sensitive declared/granted permissions and Android special access, with explainable access-footprint indicators.
+- **Network Protection** — selectively restrict network connectivity for user-selected applications through a local Android VPN firewall.
 
-## Features in the current implementation
+## Product principles
 
-- Installed application inventory using Android PackageManager, with application icons, search and classification filters.
-- Known AI package catalogue and probable AI name/package-token matching.
-- Separate system-app and user-app identification.
-- Sensitive permission review, showing declared permissions separately from currently granted permissions.
-- Special-access indicators for accessibility, notification access, usage access, overlays and all-files access, where Android exposes the state.
-- Explainable privacy exposure indicator based on granted permissions and enabled special access.
-- User-selected per-application network blocking through Android `VpnService`.
-- Redesigned dark navy and teal interface with dashboard cards, app-level assessment views and bottom navigation.
-- Aegiscope-branded launcher icon.
-- Local-only, drop-only packet handling: packets routed into the tunnel are discarded rather than forwarded to a remote VPN server.
-- Local preferences for selected applications; no analytics or remote inventory upload in this initial build.
+- Local-first processing; no account or cloud dependency.
+- Application classification, privacy assessment and network protection are independent capabilities.
+- AI classification is evidence-based and explicitly communicates uncertainty.
+- Permission grants are not treated as proof of access or data transmission.
+- Network blocking is opt-in and requires explicit user selection.
+- No analytics or remote application-inventory upload in this build.
 
-## Important interpretation notes
+## Current implementation
 
-- A package in the known AI catalogue is a package-identifier match. The current implementation does not verify the publisher's signing certificate.
-- A probable AI classification is heuristic and may produce false positives or miss AI functionality embedded in unrelated apps.
-- A declared permission is not necessarily granted.
-- A granted permission or enabled special access does not prove that an application used it or transmitted data.
-- The privacy access-footprint score is an illustrative indicator, not a validated malware score or proof of malicious activity. System applications may legitimately request broad access; a high score is not evidence of malicious activity.
-- Special-access visibility differs by Android version and OEM.
-- Firewall behaviour, including IPv4/IPv6 handling, selected-app routing, lifecycle recovery and leakage resistance, must be validated on physical devices before relying on it.
+- Installed application inventory through Android PackageManager.
+- Real installed application icons, package names and system/user classification.
+- Search and filters for known AI, probable AI and not-identified applications.
+- Maintained exact-package AI catalogue plus conservative package/name heuristics.
+- Sensitive permission review, distinguishing declared and granted permissions.
+- Special-access indicators for accessibility, notification access, usage access, overlays and all-files access where exposed by Android.
+- Explainable access-footprint indicator; not a malware score.
+- Dedicated Privacy Intelligence screen for applications with reviewed sensitive access.
+- Dedicated Network Protection screen for selecting applications to block. Block selection is not part of the general app inventory.
+- Local selected-app state and Android VpnService drop-only packet handling.
+- Adaptive Aegis Mark launcher icon.
+- Product attribution: Aegiscope by 0sn1s.in; Created by Raghavendra Kumar VS.
 
-## Architecture
+## Important limitations
 
-| Component | Responsibility |
-|---|---|
-| `AppScanner.kt` | Installed-app inventory, AI classification, permission and special-access inspection |
-| `AppInfo.kt` | Application assessment model and privacy exposure calculation |
-| `MainActivity.kt` | Dashboard, application assessment, settings and firewall controls |
-| `OfflineVpnService.kt` | Local VPN lifecycle and drop-only packet loop |
+- A known AI classification is a package identifier match, not cryptographic publisher verification.
+- Probable AI classification is heuristic and can produce false positives or miss embedded AI functionality.
+- A declared permission is not necessarily granted. A granted permission does not prove that it was used.
+- Special-access visibility and semantics vary by Android version and device manufacturer.
+- The firewall is a local, drop-only VPN tunnel. It does not inspect encrypted traffic or forward packets to a remote VPN server.
+- The current firewall implementation requires physical-device validation for IPv4, IPv6, DNS, VPN revocation, lifecycle recovery, app exclusions and OEM background restrictions. Do not rely on it as a safety-critical kill switch until those tests pass.
+- This repository build is a debug APK for evaluation. It is not a production-signed release.
+
+## Technical baseline
+
+- Kotlin and Android native UI components.
+- Android PackageManager and supported permission/AppOps/settings APIs.
+- Android VpnService for local selected-application packet dropping.
+- SharedPreferences for selected-app and firewall state in the current implementation.
+- JUnit unit tests for exposure-footprint calculation.
+- GitHub Actions builds and tests the debug APK and publishes an APK plus SHA-256 checksum.
+
+The current UI implementation uses native Android views. A Jetpack Compose migration is a planned architecture improvement, not a claim about the current build.
 
 ## Build
 
-The project uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21, Gradle 8.9, Java 17 and Android SDK 35.
+Requirements: Java 17, Android SDK 35, Gradle 8.9.
 
-To build locally with Gradle 8.9 installed:
-
-```powershell
+```bash
 gradle --no-daemon clean testDebugUnitTest assembleDebug
 ```
 
-The installable debug APK is generated at:
+APK output:
 
-```text
+```
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-GitHub Actions builds the APK and uploads it as a workflow artifact. See the [Android build workflow](.github/workflows/android-build.yml).
+GitHub Actions uploads the APK and checksum as the `Aegiscope-0.3.0-debug` artifact.
 
-## Project branches
+## Development and validation priorities
 
-- `main`: project identity, methodology and roadmap.
-- `rebuild/android-foundation`: initial Android implementation under active development.
-
-## Planned work
-
-1. Build and resolve compiler/test issues.
-2. Improve AI catalogue coverage, evidence and false-positive testing.
-3. Refine permission and special-access interpretation.
-4. Improve application filters, detail explanations and report export.
-5. Thoroughly test VPN lifecycle, IPv4/IPv6, app selection and network leakage on physical devices.
-6. Add screenshots, release notes, dependency notices and a selected open-source licence.
+1. Validate app inventory coverage and package visibility across Android versions.
+2. Expand the AI catalogue with documented evidence and regression tests.
+3. Verify permission and special-access accuracy across supported OEMs.
+4. Test VPN selection, update/stop, revocation and recovery.
+5. Verify IPv4, IPv6 and DNS behaviour and confirm that unselected apps retain connectivity.
+6. Improve automated UI, accessibility and device-compatibility tests.
+7. Migrate the presentation layer to Jetpack Compose after behaviour is covered by tests.
+8. Prepare a separately signed release build after physical-device validation.
 
 ## Privacy and security
 
-Aegiscope is designed to process installed-app inventory and permission information locally. Do not submit personal device inventories, signing keys, passwords, API tokens or sensitive diagnostic output to public issues.
+Do not submit personal device inventories, signing keys, passwords, API tokens or sensitive diagnostic output to public issues. Report security concerns privately to the repository maintainer.
 
-## License
+## Licence
 
-No open-source licence has been selected yet. Until one is added, do not assume that the code is licensed for reuse or redistribution.
+No open-source licence has been selected. Until one is added, do not assume the code is licensed for reuse or redistribution.
