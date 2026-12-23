@@ -8,8 +8,8 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_aegiscope"
-        android:roundIcon="@drawable/ic_aegiscope"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:description="@string/app_description"
         android:supportsRtl="true"
