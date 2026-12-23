@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(14), dp(16), dp(20))
         }
         scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(0, 0, 1f))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(label(title, 16, accent, true))
         box.addView(label(description, 13, Color.LTGRAY))
-        return box.also { content.addView(it, marginParams(bottom = 8)) }
+        return box
     }
 
     private fun sectionTitle(text: String): TextView =
