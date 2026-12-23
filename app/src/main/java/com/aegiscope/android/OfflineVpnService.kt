@@ -127,7 +127,7 @@ class OfflineVpnService : VpnService() {
     private fun buildNotification(message: String, pendingIntent: PendingIntent): Notification {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setSmallIcon(R.drawable.ic_stat_aegiscope)
                 .setContentTitle("Aegiscope firewall")
                 .setContentText(message)
                 .setContentIntent(pendingIntent)
