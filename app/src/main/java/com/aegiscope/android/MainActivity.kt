@@ -104,7 +104,7 @@ class MainActivity : AppCompatActivity() {
         hero.addView(label(apps.size.toString(), 48, WHITE, true))
         hero.addView(label("Installed applications assessed", 13, MUTED))
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metric(metrics, "Known AI", known); metric(metrics, "Probable AI", probable); metric(metrics, "High exposure", high)
+        metric(metrics, "Known AI", known); metric(metrics, "Probable AI", probable); metric(metrics, "Elevated access", high)
         hero.addView(metrics)
         primary(hero, "Review app inventory") { tab = "Apps"; render() }
         content.addView(hero, params(0, 13))
@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(section("ASSESSMENT NOTES"))
         note("AI labels use package records and heuristics; they do not verify publisher identity.")
         note("A permission grant indicates capability, not proof of access or data transmission.")
-        note("Exposure is an explainable indicator, not a malware verdict.")
+        note("Access footprint is an explainable indicator, not a malware verdict.")
     }
 
     private fun metric(parent: LinearLayout, title: String, value: Int) {
@@ -228,9 +228,9 @@ class MainActivity : AppCompatActivity() {
         status.addView(label(if (on) "●  Firewall active" else "○  Firewall inactive", 19, if (on) TEAL else AMBER, true))
         status.addView(label("A local, drop-only VPN tunnel routes selected applications into a packet discard loop. No remote VPN server is used.", 13, MUTED))
         content.addView(status, params(0, 12))
-        content.addView(label(blocked.size.toString() + " APPLICATION(S) SELECTED", 12, TEAL, true))
+        content.addView(label(blocked.size.toString() + " APPLICATION(S) SELECTED", 12, TEAL, true).apply { tag = "selection_count" })
         content.addView(section("CHOOSE APPS"))
-        apps.filter { it.aiStatus != AiStatus.UNKNOWN }.forEach { app ->
+        apps.forEach { app ->
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(5), dp(8), dp(5)); background = rounded(CARD, 13) }
             val sw = Switch(this).apply {
                 text = app.appName; textSize = 13f; setTextColor(WHITE); isChecked = app.packageName in blocked
@@ -269,7 +269,7 @@ class MainActivity : AppCompatActivity() {
         settingLink("Display over other apps", Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
         content.addView(section("ASSESSMENT METHODOLOGY"))
         note("AI identification uses package records and name/package heuristics. It does not verify publisher identity and may miss embedded AI features.")
-        note("System apps can legitimately require broad access. A high exposure indicator is not evidence of malicious behaviour.")
+        note("System apps can legitimately require broad access. A high access-footprint score is not evidence of malicious behaviour.")
         secondary(content, "Rescan installed applications") { apps = scanner.scanInstalledApps(); render() }
         content.addView(label("Application inventory and assessment are processed locally in this build. No analytics or remote inventory upload.", 11, MUTED))
     }
