@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metric(metrics, "Known AI", known)
         metric(metrics, "Probable AI", probable)
-        metric(metrics, "Sensitive access", sensitive)
+        metric(metrics, "Apps with access", sensitive)
         hero.addView(metrics)
         primary(hero, "Explore application intelligence") { tab = "Apps"; render() }
         secondary(hero, "Review privacy access") { tab = "Privacy"; render() }
@@ -272,9 +272,9 @@ class MainActivity : AppCompatActivity() {
         val summary = card()
         summary.addView(label("ACCESS OVERVIEW", 12, TEAL, true))
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metric(metrics, "Permission access", withPermissions)
-        metric(metrics, "Special access", withSpecial)
-        metric(metrics, "Elevated footprint", elevated)
+        metric(metrics, "Apps · permissions", withPermissions)
+        metric(metrics, "Apps · special access", withSpecial)
+        metric(metrics, "Elevated apps", elevated)
         summary.addView(metrics)
         content.addView(summary, params(12, 12))
         content.addView(section("HOW TO INTERPRET THIS"))
