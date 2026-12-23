@@ -43,8 +43,30 @@ data class AppInfo(
         get() = specialAccess.filter { it.enabled }
 
     val exposureScore: Int
-        get() = (grantedPermissions.sumOf { it.weight } +
-            enabledSpecialAccess.sumOf { it.weight }).coerceIn(0, 100)
+        get() {
+            // Count the strongest granted permission in each capability group to
+            // avoid inflating the score for overlapping Android permissions.
+            val permissionScore = grantedPermissions
+                .groupBy { permissionGroup(it.permission) }
+                .values
+                .sumOf { group -> group.maxOf { it.weight } }
+            return (permissionScore + enabledSpecialAccess.sumOf { it.weight })
+                .coerceIn(0, 100)
+        }
+
+    private fun permissionGroup(permission: String): String = when {
+        permission.contains("LOCATION") -> "location"
+        permission.contains("MICROPHONE") || permission.endsWith("RECORD_AUDIO") -> "microphone"
+        permission.endsWith("CAMERA") -> "camera"
+        permission.contains("CONTACTS") -> "contacts"
+        permission.contains("CALENDAR") -> "calendar"
+        permission.contains("SMS") -> "messaging"
+        permission.contains("CALL_LOG") -> "call_logs"
+        permission.contains("PHONE_STATE") -> "phone_state"
+        permission.contains("BODY_SENSORS") -> "body_sensors"
+        permission.contains("MEDIA_") || permission.contains("EXTERNAL_STORAGE") -> "shared_media"
+        else -> permission
+    }
 
     val exposureLevel: ExposureLevel
         get() = when (exposureScore) {
