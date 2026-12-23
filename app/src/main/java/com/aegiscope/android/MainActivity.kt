@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat
 class MainActivity : AppCompatActivity() {
     private lateinit var scanner: AppScanner
     private lateinit var content: LinearLayout
+    private lateinit var pageScroll: ScrollView
     private lateinit var apps: List<AppInfo>
     private val blocked = linkedSetOf<String>()
     private val iconCache = HashMap<String, Drawable>()
@@ -89,13 +90,22 @@ class MainActivity : AppCompatActivity() {
         brand.addView(brandText)
         header.addView(brand)
         root.addView(header)
-        val scroll = ScrollView(this).apply { isFillViewport = true }
+        pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        pageScroll.setOnScrollChangeListener { view: ScrollView, _, scrollY, _, _ ->
+            val child = view.getChildAt(0) ?: return@setOnScrollChangeListener
+            if (scrollY + view.height >= child.height - dp(180)) {
+                content.findViewWithTag<View>("load_more_rows")?.performClick()
+            }
+        }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(17), dp(16), dp(17), dp(25))
         }
-        scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        pageScroll.addView(content)
+        root.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setPadding(dp(6), dp(5), dp(6), dp(5)); setBackgroundColor(SURFACE); tag = "bottom_nav"
@@ -402,10 +412,10 @@ class MainActivity : AppCompatActivity() {
             }
             if (index < items.size) {
                 val remaining = items.size - index
-                list.addView(actionText("Load next ${minOf(batchSize, remaining)} of $remaining") {
+                list.addView(actionText("Load next ${minOf(batchSize, remaining)} applications") {
                     list.removeViewAt(list.childCount - 1)
                     appendNext()
-                }, params(0, spacing))
+                }.apply { tag = "load_more_rows" }, params(0, spacing))
             }
         }
         appendNext()
