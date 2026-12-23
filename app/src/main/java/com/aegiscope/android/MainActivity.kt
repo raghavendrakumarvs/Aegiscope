@@ -256,10 +256,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun settings() {
         content.addView(label("SETTINGS", 22, WHITE, true))
-        val about = card()
-        about.addView(label("AEGISCOPE  0.2.0", 19, TEAL, true))
-        about.addView(label("Application intelligence · Privacy assessment · Local network firewall", 13, MUTED))
-        content.addView(about, params(0, 13))
         content.addView(section("ANDROID PRIVACY CONTROLS"))
         settingLink("Privacy dashboard", Settings.ACTION_PRIVACY_SETTINGS)
         settingLink("App settings", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
