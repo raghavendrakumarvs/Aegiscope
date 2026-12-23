@@ -8,13 +8,15 @@ Aegiscope is an Android application that helps users identify known and probable
 
 ## Features in the current implementation
 
-- Installed application inventory using Android PackageManager.
+- Installed application inventory using Android PackageManager, with application icons, search and classification filters.
 - Known AI package catalogue and probable AI name/package-token matching.
 - Separate system-app and user-app identification.
 - Sensitive permission review, showing declared permissions separately from currently granted permissions.
 - Special-access indicators for accessibility, notification access, usage access, overlays and all-files access, where Android exposes the state.
 - Explainable privacy exposure indicator based on granted permissions and enabled special access.
 - User-selected per-application network blocking through Android `VpnService`.
+- Redesigned dark navy and teal interface with dashboard cards, app-level assessment views and bottom navigation.
+- Aegiscope-branded launcher icon.
 - Local-only, drop-only packet handling: packets routed into the tunnel are discarded rather than forwarded to a remote VPN server.
 - Local preferences for selected applications; no analytics or remote inventory upload in this initial build.
 
@@ -24,7 +26,7 @@ Aegiscope is an Android application that helps users identify known and probable
 - A probable AI classification is heuristic and may produce false positives or miss AI functionality embedded in unrelated apps.
 - A declared permission is not necessarily granted.
 - A granted permission or enabled special access does not prove that an application used it or transmitted data.
-- The privacy exposure score is an illustrative indicator, not a validated malware score or proof of malicious activity.
+- The privacy access-footprint score is an illustrative indicator, not a validated malware score or proof of malicious activity. System applications may legitimately request broad access; a high score is not evidence of malicious activity.
 - Special-access visibility differs by Android version and OEM.
 - Firewall behaviour, including IPv4/IPv6 handling, selected-app routing, lifecycle recovery and leakage resistance, must be validated on physical devices before relying on it.
 
