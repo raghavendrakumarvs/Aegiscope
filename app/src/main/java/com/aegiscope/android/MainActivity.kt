@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             item.addView(top)
             item.addView(label(app.grantedPermissions.size.toString() + " sensitive permissions granted  ·  Exposure " + app.exposureScore + "/100", 11, MUTED))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            secondary(actions, "Assessment") { assess(app) }
+            actions.addView(actionText("Assessment") { assess(app) })
             val toggle = Switch(this).apply {
                 text = "Block"; textSize = 12f; setTextColor(MUTED); isChecked = app.packageName in blocked
                 setOnCheckedChangeListener { _, checked ->
