@@ -58,7 +58,8 @@ class MainActivity : AppCompatActivity() {
         brand.addView(logo, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(11) })
         val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brandText.addView(label("AEGISCOPE", 20, TEAL, true))
-        brandText.addView(label("APPLICATION INTELLIGENCE  ·  PRIVACY  ·  FIREWALL", 9, MUTED, true))
+        brandText.addView(label("APPLICATION INTELLIGENCE  ·  PRIVACY  ·  PROTECTION", 9, MUTED, true))
+        brandText.addView(label("BY 0SN1S.IN", 9, TEAL, true))
         brand.addView(brandText)
         header.addView(brand)
         root.addView(header)
@@ -85,10 +86,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun render() {
         content.removeAllViews()
-        when (tab) { "Home" -> home(); "Apps" -> appInventory(); "Protect" -> protect(); "About" -> about(); else -> settings() }
+        when (tab) { "Home" -> home(); "Apps" -> appInventory(); "Privacy" -> privacyOverview(); "Protect" -> protect(); "About" -> about(); else -> settings() }
         val nav = (content.parent?.parent as? ViewGroup)?.findViewWithTag<LinearLayout>("bottom_nav") ?: return
         nav.removeAllViews()
-        listOf("Home" to "⌂", "Apps" to "▦", "Protect" to "⬡", "Settings" to "⚙").forEach { pair ->
+        listOf("Home" to "⌂", "Apps" to "▦", "Privacy" to "◉", "Protect" to "⬡", "Settings" to "⚙").forEach { pair ->
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 background = rounded(if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL_DARK else Color.TRANSPARENT, 16)
@@ -105,18 +106,19 @@ class MainActivity : AppCompatActivity() {
         val known = apps.count { it.aiStatus == AiStatus.IDENTIFIED }
         val probable = apps.count { it.aiStatus == AiStatus.PROBABLE }
         val sensitive = apps.count { it.grantedPermissions.isNotEmpty() || it.specialAccess.any { access -> access.enabled } }
-        content.addView(label("YOUR PRIVACY,\nMADE CLEARER.", 27, WHITE, true))
+        content.addView(label("APPLICATION INTELLIGENCE.\nPRIVACY. CONTROL.", 25, WHITE, true))
         content.addView(label("Understand what your apps may access, then review their permissions and network connectivity.", 14, MUTED))
         val hero = card()
-        hero.addView(label("PRIVACY OVERVIEW", 12, TEAL, true))
+        hero.addView(label("DEVICE OVERVIEW", 12, TEAL, true))
         hero.addView(label(apps.size.toString(), 43, WHITE, true))
         hero.addView(label("Applications discovered on this device", 13, MUTED))
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metric(metrics, "AI apps", known)
-        metric(metrics, "Likely AI", probable)
+        metric(metrics, "Known AI", known)
+        metric(metrics, "Probable AI", probable)
         metric(metrics, "Sensitive access", sensitive)
         hero.addView(metrics)
-        primary(hero, "Scan installed apps") { apps = scanner.scanInstalledApps(); tab = "Apps"; render() }
+        primary(hero, "Explore application intelligence") { tab = "Apps"; render() }
+        secondary(hero, "Review privacy access") { tab = "Privacy"; render() }
         content.addView(hero, params(14, 16))
         content.addView(section("NETWORK PROTECTION"))
         val on = active()
@@ -125,10 +127,10 @@ class MainActivity : AppCompatActivity() {
         status.addView(label(if (on) "Aegiscope is blocking network traffic for selected applications." else "Select the applications you want to restrict in Network protection. Other apps are not selected for blocking.", 13, MUTED))
         secondary(status, "Open network protection") { tab = "Protect"; render() }
         content.addView(status)
-        content.addView(section("PRIVACY REVIEW"))
-        note("AI classification is based on known package records and name heuristics; publisher identity is not verified.")
-        note("A granted permission indicates capability, not proof that an app accessed or transmitted data.")
-        note("The access-footprint indicator is not a malware verdict.")
+        content.addView(section("ABOUT THE ASSESSMENT"))
+        note("AI classification uses package records and heuristics; it does not verify publisher identity.")
+        note("A permission grant indicates capability, not proof of use or data transmission.")
+        note("Privacy access indicators are explanatory and are not malware verdicts.")
     }
 
     private fun metric(parent: LinearLayout, title: String, value: Int) {
@@ -228,6 +230,67 @@ class MainActivity : AppCompatActivity() {
         }.setNegativeButton("Close", null).show()
     }
 
+    private fun privacyOverview() {
+        val withPermissions = apps.count { it.grantedPermissions.isNotEmpty() }
+        val withSpecial = apps.count { app -> app.enabledSpecialAccess.isNotEmpty() }
+        val elevated = apps.count { it.exposureScore >= 40 }
+        content.addView(label("PRIVACY INTELLIGENCE", 22, WHITE, true))
+        content.addView(label("Understand the access requested and currently granted to installed applications.", 13, MUTED))
+        val summary = card()
+        summary.addView(label("ACCESS OVERVIEW", 12, TEAL, true))
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metric(metrics, "Permission access", withPermissions)
+        metric(metrics, "Special access", withSpecial)
+        metric(metrics, "Elevated footprint", elevated)
+        summary.addView(metrics)
+        content.addView(summary, params(12, 12))
+        content.addView(section("HOW TO INTERPRET THIS"))
+        note("Declared permissions describe requested capabilities. Granted permissions indicate current Android grant state.")
+        note("Special access is assessed separately and may vary by Android version and device manufacturer.")
+        note("The access-footprint score is an explainable indicator, not a malware verdict or evidence of data collection.")
+        content.addView(section("APPLICATION ACCESS REVIEW"))
+        val search = EditText(this).apply {
+            hint = "Search applications"; setSingleLine(true); textSize = 13f
+            setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(CARD, 14)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { 
+                    val list = content.findViewWithTag<LinearLayout>("privacy_rows") ?: return
+                    fillPrivacyRows(list, s?.toString().orEmpty())
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        content.addView(search, params(8, 8))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "privacy_rows" }
+        content.addView(list)
+        fillPrivacyRows(list, "")
+    }
+
+    private fun fillPrivacyRows(list: LinearLayout, query: String) {
+        list.removeAllViews()
+        val found = apps.filter { app ->
+            (app.appName.contains(query, true) || app.packageName.contains(query, true)) &&
+            (app.grantedPermissions.isNotEmpty() || app.enabledSpecialAccess.isNotEmpty())
+        }.sortedByDescending { it.exposureScore }
+        list.addView(label("${found.size} APPLICATIONS WITH SENSITIVE ACCESS", 10, MUTED, true).apply { setPadding(0, dp(7), 0, dp(7)) })
+        found.forEach { app ->
+            val item = card()
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            details.addView(label(app.appName, 14, WHITE, true))
+            details.addView(label("${app.grantedPermissions.size} granted · ${app.enabledSpecialAccess.size} special access", 10, MUTED))
+            line.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+            line.addView(label("${app.exposureScore}/100  ›", 11, if (app.exposureScore >= 40) AMBER else TEAL, true))
+            item.addView(line)
+            item.setOnClickListener { assess(app) }
+            list.addView(item, params(0, 6))
+        }
+        if (found.isEmpty()) list.addView(info("No matching access findings", "Try another search. Applications without reviewed sensitive access are not listed here.", MUTED))
+    }
+
     private fun protect() {
         content.addView(label("NETWORK PROTECTION", 22, WHITE, true))
         val on = active()
@@ -316,10 +379,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun settings() {
         content.addView(label("SETTINGS", 22, WHITE, true))
-        content.addView(section("GENERAL"))
+        content.addView(section("PREFERENCES & DEVICE"))
         settingCard("⌕", "Scan settings", "Refresh installed-app inventory and privacy findings") {
             apps = scanner.scanInstalledApps(); toast("Application inventory refreshed."); render()
         }
+        settingCard("◉", "Privacy intelligence", "Review app permissions and special access") { tab = "Privacy"; render() }
         settingCard("◉", "Android privacy shortcuts", "Open Android privacy and permission controls") {
             try { startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } catch (_: Exception) { toast("Android privacy settings unavailable.") }
         }
@@ -342,9 +406,13 @@ class MainActivity : AppCompatActivity() {
         }
         about.addView(logo, LinearLayout.LayoutParams(dp(94), dp(94)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) })
         about.addView(label("Aegiscope", 24, WHITE, true).apply { gravity = Gravity.CENTER })
-        about.addView(label("Version 0.2.1", 14, TEAL, true).apply { gravity = Gravity.CENTER })
+        about.addView(label("Version " + BuildConfig.VERSION_NAME, 14, TEAL, true).apply { gravity = Gravity.CENTER })
+        about.addView(label("by 0sn1s.in", 13, TEAL, true).apply { gravity = Gravity.CENTER })
         about.addView(label("Created by Raghavendra Kumar VS", 14, WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
-        about.addView(label("Application intelligence · Privacy assessment · Local network firewall", 13, MUTED).apply { gravity = Gravity.CENTER })
+        about.addView(label("Application intelligence · Privacy · Network protection", 13, MUTED).apply { gravity = Gravity.CENTER })
+        val site = label("0sn1s.in", 13, TEAL, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://0sn1s.in"))) } }
+        about.addView(site)
+        about.addView(label("A product conceptualised and developed by Raghavendra Kumar VS.", 12, MUTED).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) })
         content.addView(about, params(14, 14))
         content.addView(section("WHAT AEGISCOPE DOES"))
         note("Reviews installed applications and their declared sensitive permissions.")
