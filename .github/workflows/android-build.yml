@@ -44,7 +44,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
-        run: gradle --no-daemon clean assembleDebug
+        run: gradle --no-daemon clean testDebugUnitTest assembleDebug
 
       - name: Generate APK checksum
         run: |
