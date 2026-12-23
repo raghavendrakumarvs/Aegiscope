@@ -222,14 +222,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun protect() {
-        content.addView(label("NETWORK PROTECTION", 21, WHITE, true))
+        content.addView(label("VPN / LOCAL FIREWALL", 21, WHITE, true))
         val on = active()
         val status = card()
         status.addView(label(if (on) "●  Firewall active" else "○  Firewall inactive", 19, if (on) TEAL else AMBER, true))
         status.addView(label("A local, drop-only VPN tunnel routes selected applications into a packet discard loop. No remote VPN server is used.", 13, MUTED))
         content.addView(status, params(0, 12))
         content.addView(label(blocked.size.toString() + " APPLICATION(S) SELECTED", 12, TEAL, true).apply { tag = "selection_count" })
-        content.addView(section("CHOOSE APPS"))
+        content.addView(section("VPN APPLICATION SELECTION"))
         apps.forEach { app ->
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(5), dp(8), dp(5)); background = rounded(CARD, 13) }
             val sw = Switch(this).apply {
@@ -267,6 +267,14 @@ class MainActivity : AppCompatActivity() {
         settingLink("Notification access", Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         settingLink("Usage access", Settings.ACTION_USAGE_ACCESS_SETTINGS)
         settingLink("Display over other apps", Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+        content.addView(section("ABOUT AEGISCOPE"))
+        val about = card()
+        about.addView(label("Aegiscope", 21, TEAL, true))
+        about.addView(label("Version 0.2.0", 14, TEAL, true))
+        about.addView(label("Created by Raghavendra Kumar VS", 15, WHITE, true))
+        about.addView(label("Review installed applications, understand sensitive Android access, identify known and probable AI-related packages, and control network access for selected apps through a local firewall.", 13, MUTED))
+        about.addView(label("AI classification is heuristic and may be incomplete. A listed permission does not prove that an app accessed or transmitted data. Network protection is a local VPN-based packet-blocking feature and requires device testing.", 12, MUTED))
+        content.addView(about, params(0, 10))
         content.addView(section("ASSESSMENT METHODOLOGY"))
         note("AI identification uses package records and name/package heuristics. It does not verify publisher identity and may miss embedded AI features.")
         note("System apps can legitimately require broad access. A high access-footprint score is not evidence of malicious behaviour.")
