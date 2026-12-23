@@ -53,8 +53,14 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(20), dp(13)); setBackgroundColor(SURFACE)
         }
-        header.addView(label("◇  AEGISCOPE", 23, TEAL, true))
-        header.addView(label("APPLICATION INTELLIGENCE  ·  PRIVACY  ·  FIREWALL", 10, MUTED, true))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val logo = ImageView(this).apply { setImageResource(R.drawable.ic_aegiscope); scaleType = ImageView.ScaleType.FIT_CENTER }
+        brand.addView(logo, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(11) })
+        val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brandText.addView(label("AEGISCOPE", 20, TEAL, true))
+        brandText.addView(label("APPLICATION INTELLIGENCE  ·  PRIVACY  ·  FIREWALL", 9, MUTED, true))
+        brand.addView(brandText)
+        header.addView(brand)
         root.addView(header)
         val scroll = ScrollView(this).apply { isFillViewport = true }
         content = LinearLayout(this).apply {
@@ -90,7 +96,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { tab = pair.first; render() }
             }
             item.addView(label(pair.second, 23, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, true))
-            item.addView(label(pair.first, 11, if (tab == pair.first) TEAL else MUTED, tab == pair.first))
+            item.addView(label(pair.first, 11, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings"))
             nav.addView(item, LinearLayout.LayoutParams(0, dp(57), 1f))
         }
     }
@@ -150,7 +156,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(section("FILTER APPLICATIONS"))
         val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("All", "AI apps", "Likely AI", "Unknown").forEach { f ->
-            val chip = actionText(f) { filter = f; rows() }
+            val chip = actionText(f) { filter = f; render() }
             chip.textSize = 11f
             chip.background = rounded(if (filter == f) TEAL_DARK else CARD, 18)
             filters.addView(chip, LinearLayout.LayoutParams(0, dp(39), 1f).apply { marginEnd = dp(4) })
@@ -247,7 +253,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(search, params(10, 8))
         val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("All apps", "AI apps", "Selected").forEach { f ->
-            val chip = actionText(f) { protectFilter = f; refreshProtectionRows() }
+            val chip = actionText(f) { protectFilter = f; render() }
             chip.textSize = 11f
             chip.background = rounded(if (protectFilter == f) TEAL_DARK else CARD, 18)
             filters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply { marginEnd = dp(5) })
