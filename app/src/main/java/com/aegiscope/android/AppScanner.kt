@@ -112,7 +112,7 @@ class AppScanner(private val context: Context) {
                 ),
                 SpecialAccessFinding(
                     "all_files", "All-files access",
-                    hasAppOp(packageName, AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE), 15
+                    hasAppOp(packageName, "android:manage_external_storage"), 15
                 )
             )
 
