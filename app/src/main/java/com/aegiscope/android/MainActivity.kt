@@ -94,9 +94,10 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
-        pageScroll.setOnScrollChangeListener { view: ScrollView, _, scrollY, _, _ ->
-            val child = view.getChildAt(0) ?: return@setOnScrollChangeListener
-            if (scrollY + view.height >= child.height - dp(180)) {
+        pageScroll.setOnScrollChangeListener { view: View, _, scrollY, _, _ ->
+            val scrollContainer = view as ScrollView
+            val child = scrollContainer.getChildAt(0) ?: return@setOnScrollChangeListener
+            if (scrollY + scrollContainer.height >= child.height - dp(180)) {
                 content.findViewWithTag<View>("load_more_rows")?.performClick()
             }
         }
