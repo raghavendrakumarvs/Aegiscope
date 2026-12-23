@@ -133,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         val probable = apps.count { it.aiStatus == AiStatus.PROBABLE }
         val exposed = apps.count { it.exposureScore >= 40 }
         val active = firewallActive()
+        val rulesMatch = firewallRulesMatch()
 
         content.addView(sectionTitle("Privacy overview"))
         content.addView(label("Review installed applications, understand sensitive access and choose which apps can use the network.", 14, MUTED))
@@ -148,8 +149,16 @@ class MainActivity : AppCompatActivity() {
 
         content.addView(sectionTitle("Firewall status"))
         content.addView(infoCard(
-            if (active) "Firewall active" else "Firewall inactive",
-            if (active) "Aegiscope has established its local VPN interface for the selected applications. Packets routed into this tunnel are discarded." else "Select applications in Apps, then open Protect to enable local network blocking.",
+            when {
+                !active -> "Firewall inactive"
+                !rulesMatch -> "Firewall active · selection changed"
+                else -> "Firewall active"
+            },
+            when {
+                !active -> "Select applications in Apps, then open Protect to enable local network blocking."
+                !rulesMatch -> "The saved application selection differs from the active firewall rules. Apply the rules again to update the blocked application set."
+                else -> "Aegiscope has established its local VPN interface for the selected applications. Packets routed into this tunnel are discarded."
+            },
             if (active) TEAL else AMBER
         ))
         actionButton("Review applications") { currentTab = "Apps"; render() }
@@ -285,7 +294,11 @@ class MainActivity : AppCompatActivity() {
     private fun renderProtect() {
         content.addView(sectionTitle("Network protection"))
         content.addView(infoCard(
-            if (firewallActive()) "Local firewall active" else "Local firewall inactive",
+            when {
+                !firewallActive() -> "Local firewall inactive"
+                !firewallRulesMatch() -> "Firewall active · rules need updating"
+                else -> "Local firewall active"
+            },
             "Aegiscope uses Android VpnService as a local, drop-only tunnel. Only selected applications are routed into it. Their packets are discarded; other applications are not intentionally routed through this tunnel.",
             if (firewallActive()) TEAL else AMBER
         ))
@@ -370,6 +383,12 @@ class MainActivity : AppCompatActivity() {
     private fun firewallActive(): Boolean =
         getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
             .getBoolean(OfflineVpnService.KEY_ACTIVE, false)
+
+    private fun firewallRulesMatch(): Boolean {
+        val active = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+            .getStringSet(OfflineVpnService.KEY_ACTIVE_PACKAGES, emptySet()).orEmpty()
+        return active == blockedPackages
+    }
 
     private fun openAppSettings(packageName: String) {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
