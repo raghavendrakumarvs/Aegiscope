@@ -12,7 +12,9 @@ data class ThreatIndicator(
     val severity: String = "medium",
     val source: String = "local-import",
     val confidence: String = "unknown",
-    val expiresAtEpochSeconds: Long? = null
+    val expiresAtEpochSeconds: Long? = null,
+    val firstSeenEpochSeconds: Long? = null,
+    val lastSeenEpochSeconds: Long? = null
 )
 
 data class IndicatorMatch(
