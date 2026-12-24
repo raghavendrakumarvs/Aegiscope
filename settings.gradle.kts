@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Aegiscope"
-include(":app")
+include(":app", ":probe")
