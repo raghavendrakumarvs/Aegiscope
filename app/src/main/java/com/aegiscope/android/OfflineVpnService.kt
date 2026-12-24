@@ -384,6 +384,10 @@ class OfflineVpnService : VpnService() {
         MonitorDiagnostics.record(this, "vpn_stop=requested mode=$previousMode")
         val tunnel = firestackTunnel
         if (tunnel != null) {
+            MonitorDiagnostics.record(
+                this,
+                "vpn_stop=firestack_callbacks ${firestackBridge?.callbackSummary().orEmpty()}"
+            )
             try {
                 // In the pinned Firestack revision, the public rtunnel.Disconnect()
                 // cancels its context; a waiter subsequently disconnects the lower-level
