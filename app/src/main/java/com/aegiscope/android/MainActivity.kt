@@ -139,7 +139,8 @@ class MainActivity : AppCompatActivity() {
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(17), dp(16), dp(17), dp(25))
+            // Keep the final card and wrapped labels clear of the fixed bottom navigation.
+            setPadding(dp(17), dp(16), dp(17), dp(52))
         }
         pageScroll.addView(content)
         root.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -268,8 +269,14 @@ class MainActivity : AppCompatActivity() {
     private fun metric(parent: LinearLayout, title: String, value: Int) {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(9), dp(5), dp(9)); background = rounded(BG, 13) }
         v.addView(label(value.toString(), 22, WHITE, true).apply { gravity = Gravity.CENTER })
-        v.addView(label(title, 10, MUTED).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
-        parent.addView(v, LinearLayout.LayoutParams(0, dp(68), 1f).apply { marginEnd = dp(5) })
+        v.addView(label(title, 10, MUTED).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            minLines = 2
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        parent.addView(v, LinearLayout.LayoutParams(0, dp(82), 1f).apply { marginEnd = dp(5) })
     }
 
     private fun appInventory() {
@@ -492,8 +499,14 @@ class MainActivity : AppCompatActivity() {
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
             val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            details.addView(label(app.appName, 14, WHITE, true))
-            details.addView(label("${app.grantedPermissions.size} granted · ${app.enabledSpecialAccess.size} special access", 10, MUTED))
+            details.addView(label(app.appName, 14, WHITE, true).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            details.addView(label("${app.grantedPermissions.size} granted · ${app.enabledSpecialAccess.size} special access", 10, MUTED).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
             line.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
             line.addView(label("${app.exposureScore}/100  ›", 11, if (app.exposureScore >= 40) AMBER else TEAL, true))
             item.addView(line)
