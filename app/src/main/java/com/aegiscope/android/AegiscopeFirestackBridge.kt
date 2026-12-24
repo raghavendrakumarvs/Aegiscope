@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap
 class AegiscopeFirestackBridge(
     private val vpnService: VpnService,
     private val selectedPackages: Set<String>,
-    private val iocMatcher: LocalIocMatcher
+    private val iocMatcher: LocalIocMatcher,
+    private val onForwardingError: (String) -> Unit = {}
 ) : Bridge {
     private val connectivity = vpnService.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val ownerResolver = FlowOwnerResolver(vpnService)
@@ -36,7 +37,14 @@ class AegiscopeFirestackBridge(
     override fun bind6(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
 
     override fun protect(who: String?, fd: Long) {
-        try { vpnService.protect(fd.toInt()) } catch (_: Exception) { }
+        try {
+            val protected = vpnService.protect(fd.toInt())
+            MonitorDiagnostics.record(vpnService, if (protected) "socket_protect=success" else "socket_protect=failed")
+        } catch (error: Exception) {
+            MonitorDiagnostics.record(vpnService, "socket_protect=exception type=${error.javaClass.simpleName}")
+            // Binding to an explicit non-VPN Network below is still attempted. If that
+            // also fails, the bridge raises a forwarding error and the service stops VPN.
+        }
     }
 
     /**
@@ -44,7 +52,7 @@ class AegiscopeFirestackBridge(
      * own outbound sockets to that network can feed them back into the TUN and stall
      * every monitored app. Select a connected non-VPN network instead.
      */
-    private fun underlyingNetwork(): Network? {
+    fun underlyingNetwork(): Network? {
         return connectivity.allNetworks
             .mapNotNull { network ->
                 connectivity.getNetworkCapabilities(network)?.let { capabilities ->
@@ -53,10 +61,13 @@ class AegiscopeFirestackBridge(
             }
             .filter { (_, capabilities) ->
                 !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
             }
             .maxByOrNull { (_, capabilities) ->
-                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 1
+                (if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
+                    (if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 10 else 0) +
+                    (if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) 5 else 0)
             }
             ?.first
     }
@@ -64,13 +75,22 @@ class AegiscopeFirestackBridge(
     private fun bindToActiveNetwork(fd: Long) {
         // Protect first to prevent a routing loop, then bind to the physical underlay.
         protect(null, fd)
-        val network = underlyingNetwork() ?: return
+        val network = underlyingNetwork()
+        if (network == null) {
+            val message = "No connected non-VPN internet network is available for monitor forwarding."
+            MonitorDiagnostics.record(vpnService, "forwarding_error=no_underlying_network")
+            onForwardingError(message)
+            return
+        }
         var descriptor: ParcelFileDescriptor? = null
         try {
             descriptor = ParcelFileDescriptor.fromFd(fd.toInt())
             network.bindSocket(descriptor.fileDescriptor)
-        } catch (_: Exception) {
-            // The socket remains protected if the underlay changes during binding.
+            MonitorDiagnostics.record(vpnService, "upstream_socket_bind=success")
+        } catch (error: Exception) {
+            val message = "Unable to bind a monitor forwarding socket to the active internet network (${error.javaClass.simpleName})."
+            MonitorDiagnostics.record(vpnService, "forwarding_error=socket_bind type=${error.javaClass.simpleName}")
+            onForwardingError(message)
         } finally {
             try { descriptor?.close() } catch (_: Exception) {}
         }
