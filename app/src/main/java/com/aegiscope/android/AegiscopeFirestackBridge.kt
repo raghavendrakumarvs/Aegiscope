@@ -17,6 +17,7 @@ import com.celzero.firestack.intra.FlowSummary
 import com.celzero.firestack.intra.Mark
 import com.celzero.firestack.intra.PreMark
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Firestack callback bridge for selected-app monitoring.
@@ -32,6 +33,7 @@ class AegiscopeFirestackBridge(
     private val ownerResolver = FlowOwnerResolver(vpnService)
     private val activeFlows = ConcurrentHashMap<String, NetworkObservationEvent>()
     private val packageCache = ConcurrentHashMap<Int, List<String>>()
+    private val forwardingErrorReported = AtomicBoolean(false)
 
     override fun bind4(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
     override fun bind6(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
@@ -61,8 +63,7 @@ class AegiscopeFirestackBridge(
             }
             .filter { (_, capabilities) ->
                 !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             }
             .maxByOrNull { (_, capabilities) ->
                 (if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
@@ -73,13 +74,20 @@ class AegiscopeFirestackBridge(
     }
 
     private fun bindToActiveNetwork(fd: Long) {
-        // Protect first to prevent a routing loop, then bind to the physical underlay.
-        protect(null, fd)
+        // Protect first to prevent a routing loop. If explicit Network binding fails,
+        // a successfully protected socket can still use Android's default underlay.
+        val protected = try {
+            vpnService.protect(fd.toInt()).also {
+                MonitorDiagnostics.record(vpnService, if (it) "socket_protect=success" else "socket_protect=failed")
+            }
+        } catch (error: Exception) {
+            MonitorDiagnostics.record(vpnService, "socket_protect=exception type=${error.javaClass.simpleName}")
+            false
+        }
         val network = underlyingNetwork()
         if (network == null) {
-            val message = "No connected non-VPN internet network is available for monitor forwarding."
-            MonitorDiagnostics.record(vpnService, "forwarding_error=no_underlying_network")
-            onForwardingError(message)
+            MonitorDiagnostics.record(vpnService, "upstream_network=unavailable protected=$protected")
+            if (!protected) reportForwardingError("No usable underlying network or protected socket is available for monitor forwarding.")
             return
         }
         var descriptor: ParcelFileDescriptor? = null
@@ -88,12 +96,19 @@ class AegiscopeFirestackBridge(
             network.bindSocket(descriptor.fileDescriptor)
             MonitorDiagnostics.record(vpnService, "upstream_socket_bind=success")
         } catch (error: Exception) {
-            val message = "Unable to bind a monitor forwarding socket to the active internet network (${error.javaClass.simpleName})."
-            MonitorDiagnostics.record(vpnService, "forwarding_error=socket_bind type=${error.javaClass.simpleName}")
-            onForwardingError(message)
+            MonitorDiagnostics.record(vpnService, "upstream_socket_bind=failed type=${error.javaClass.simpleName} protected=$protected")
+            if (!protected) {
+                reportForwardingError("Both socket protection and explicit network binding failed (${error.javaClass.simpleName}).")
+            }
+            // A protected socket remains routed outside the VPN even if explicit
+            // Network binding fails, so do not unnecessarily interrupt that flow.
         } finally {
             try { descriptor?.close() } catch (_: Exception) {}
         }
+    }
+
+    private fun reportForwardingError(message: String) {
+        if (forwardingErrorReported.compareAndSet(false, true)) onForwardingError(message)
     }
 
     override fun preflow(protocol: Int, uid: Int, cid: String, src: String?, dst: String?): PreMark {
