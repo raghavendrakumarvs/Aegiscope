@@ -67,12 +67,33 @@ class MonitorForwardingInstrumentedTest {
                 }
             }
             val releaseDiagnostics = if (diagnostics.exists()) {
-                diagnostics.readLines().takeLast(100).joinToString("\n")
+                diagnostics.readLines().takeLast(100).joinToString(" | ")
             } else {
                 "No local VPN diagnostics file was created."
             }
+            val vpnNetworks = context.getSystemService(ConnectivityManager::class.java)
+                .allNetworks.filter { network ->
+                    context.getSystemService(ConnectivityManager::class.java)
+                        .getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }.joinToString { network ->
+                    "$network:${context.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)}"
+                }
+            val connectivityDump = device.executeShellCommand("dumpsys connectivity")
+                .lineSequence().filter { it.contains("vpn", true) || it.contains("aegiscope", true) }
+                .takeLast(50).joinToString(" | ")
+            val serviceDump = device.executeShellCommand("dumpsys activity services com.aegiscope.android")
+                .lineSequence().filter { it.contains("OfflineVpnService", true) || it.contains("aegiscope", true) }
+                .takeLast(40).joinToString(" | ")
+            val logcat = device.executeShellCommand("logcat -d -t 800")
+                .lineSequence().filter {
+                    it.contains("Aegiscope", true) || it.contains("AndroidRuntime", true) ||
+                        it.contains("Vpn", true) || it.contains("firestack", true)
+                }.takeLast(80).joinToString(" | ")
             assertTrue(
-                "Android VPN network remained after Stop in cycle $cycle. Diagnostics:\n$releaseDiagnostics",
+                "Android VPN network remained after Stop in cycle $cycle. Networks=$vpnNetworks; " +
+                    "Diagnostics=$releaseDiagnostics; Connectivity=$connectivityDump; " +
+                    "Services=$serviceDump; Logcat=$logcat",
                 vpnReleased
             )
             assertTrue("Monitor diagnostics were not created", diagnostics.exists())
