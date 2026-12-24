@@ -110,6 +110,7 @@ object IpPacketDecoder {
             }
             if (nonInitialFragment) break
         }
+        if (extensionCount > 8 || nextHeader in setOf(0, 43, 44, 60, 51)) return null
         val transport = IpTransport.from(nextHeader)
         if (nonInitialFragment) {
             return IpPacketMetadata(6, source, destination, transport, null, null, null,
@@ -139,10 +140,13 @@ object IpPacketDecoder {
                 sourcePort = u16(data, offset)
                 destinationPort = u16(data, offset + 2)
                 val udpLength = u16(data, offset + 4)
-                if (udpLength < 8 || offset + udpLength > totalLength) return null
+                if (udpLength < 8) return null
                 payloadOffset = offset + 8
+                val availablePayload = totalLength - payloadOffset
+                if (udpLength > totalLength - offset && !isFragment) return null
                 return IpPacketMetadata(version, source, destination, transport, sourcePort,
-                    destinationPort, null, payloadOffset, udpLength - 8, isFragment)
+                    destinationPort, null, payloadOffset,
+                    minOf(availablePayload, udpLength - 8), isFragment)
             }
             IpTransport.TCP -> {
                 if (offset + 20 > totalLength) return null
