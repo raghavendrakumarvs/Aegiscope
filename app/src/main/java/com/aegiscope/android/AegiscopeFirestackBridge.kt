@@ -66,7 +66,7 @@ class AegiscopeFirestackBridge(
     ): Mark {
         val endpoint = parseEndpoint(dst)
         val uidValue = uid.takeIf { it >= 0 }
-        val packages = packagesForUid(uidValue)
+        val packages = if (uidValue != null) packagesForUid(uidValue) else selectedPackages.sorted()
         val knownDomains = csv(domains)
         val realAddresses = csv(realIps).filter(::looksLikeIp)
         val destinationIp = endpoint?.first?.takeIf(::looksLikeIp) ?: realAddresses.firstOrNull()
@@ -97,7 +97,13 @@ class AegiscopeFirestackBridge(
             }
         )
         NetworkEventStore.add(event)
-        if (protocol == 6) activeFlows[cid] = event
+        if (protocol == 6 || protocol == 17) {
+            activeFlows[cid] = event
+            if (activeFlows.size > 4096) {
+                val oldest = activeFlows.entries.minByOrNull { it.value.timestampEpochMillis }
+                if (oldest != null) activeFlows.remove(oldest.key, oldest.value)
+            }
+        }
         knownDomains.forEach { matchDomain(it, event) }
         (realAddresses + listOfNotNull(destinationIp)).distinct().forEach { matchIp(it, event) }
 
@@ -137,14 +143,21 @@ class AegiscopeFirestackBridge(
 
     override fun onQuery(origin: String, fid: String, uid: String, domain: String, qtyp: Long): DNSOpts {
         val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
-        val packages = packagesForUid(uidValue)
+        val relatedFlow = activeFlows[fid]
+        val effectiveUid = uidValue ?: relatedFlow?.uid
+        val packages = if (uidValue != null) packagesForUid(uidValue) else relatedFlow?.packageNames.orEmpty()
+        val confidence = when {
+            uidValue != null -> AttributionConfidence.EXACT_UID
+            relatedFlow != null -> relatedFlow.attributionConfidence
+            else -> AttributionConfidence.UNKNOWN
+        }
         val event = NetworkObservationEvent(
             type = NetworkEventType.DNS_QUERY_OBSERVED,
             timestampEpochMillis = System.currentTimeMillis(),
             packageName = packages.singleOrNull(),
             packageNames = packages,
-            uid = uidValue,
-            attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
+            uid = effectiveUid,
+            attributionConfidence = confidence,
             protocol = "DNS",
             dnsName = domain,
             dnsRecordType = qtyp.toInt(),
@@ -162,15 +175,22 @@ class AegiscopeFirestackBridge(
     override fun onResponse(summary: DNSSummary?) {
         if (summary == null) return
         val uidValue = summary.uid.toIntOrNull()?.takeIf { it >= 0 }
-        val packages = packagesForUid(uidValue)
+        val relatedFlow = activeFlows[summary.fid]
+        val effectiveUid = uidValue ?: relatedFlow?.uid
+        val packages = if (uidValue != null) packagesForUid(uidValue) else relatedFlow?.packageNames.orEmpty()
+        val confidence = when {
+            uidValue != null -> AttributionConfidence.EXACT_UID
+            relatedFlow != null -> relatedFlow.attributionConfidence
+            else -> AttributionConfidence.UNKNOWN
+        }
         val answerIps = csv(summary.rData).filter(::looksLikeIp)
         val event = NetworkObservationEvent(
             type = NetworkEventType.DNS_RESPONSE_OBSERVED,
             timestampEpochMillis = System.currentTimeMillis(),
             packageName = packages.singleOrNull(),
             packageNames = packages,
-            uid = uidValue,
-            attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
+            uid = effectiveUid,
+            attributionConfidence = confidence,
             protocol = "DNS",
             dnsName = summary.qName,
             dnsRecordType = summary.qType,
@@ -211,8 +231,7 @@ class AegiscopeFirestackBridge(
         return ownerResolver.resolve(transport, local.first, local.second, remote.first, remote.second).uid
     }
 
-    private fun packagesForUid(uid: Int?): List<String> {
-        if (uid == null) return selectedPackages.sorted()
+    private fun packagesForUid(uid: Int): List<String> {
         return packageCache.getOrPut(uid) {
             vpnService.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
                 .filter { it in selectedPackages }
