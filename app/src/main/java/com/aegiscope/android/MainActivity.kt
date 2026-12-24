@@ -36,18 +36,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageScroll: ScrollView
     private lateinit var apps: List<AppInfo>
     private val blocked = linkedSetOf<String>()
+    private val monitored = linkedSetOf<String>()
     private val iconCache = HashMap<String, Drawable>()
     private var tab = "Home"
     private var query = ""
     private var filter = "All"
     private var protectQuery = ""
     private var protectFilter = "All apps"
+    private var monitorQuery = ""
+    private var monitorFilter = "All apps"
     private var emergencyModeRequested = false
+    private var monitorModeRequested = false
     private val prefs by lazy { getSharedPreferences("aegiscope_settings", MODE_PRIVATE) }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) startFirewall(emergencyModeRequested)
-        else toast("VPN permission was not granted.")
+        if (it.resultCode == Activity.RESULT_OK) {
+            if (monitorModeRequested) startMonitor() else startFirewall(emergencyModeRequested)
+        } else {
+            monitorModeRequested = false
+            toast("VPN permission was not granted.")
+        }
         render()
     }
 
@@ -66,6 +74,7 @@ class MainActivity : AppCompatActivity() {
         }
         scanner = AppScanner(this)
         blocked.addAll(prefs.getStringSet("blocked_packages", emptySet()).orEmpty())
+        monitored.addAll(prefs.getStringSet("monitored_packages", emptySet()).orEmpty())
         apps = scanner.scanInstalledApps()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
