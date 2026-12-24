@@ -508,8 +508,10 @@ class CertPolskaRefreshWorker(context: Context, parameters: WorkerParameters) : 
 class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
         return try {
-            val summary = IocFeedSync.run(applicationContext, IocCredentialStore.readKey(applicationContext))
-            if (summary.successfulFeeds > 0) Result.success() else Result.retry()
+            IocFeedSync.run(applicationContext, IocCredentialStore.readKey(applicationContext))
+            // Per-source failures are persisted for the UI; the next scheduled cycle retries
+            // them without violating provider-specific download intervals.
+            Result.success()
         } catch (_: Exception) {
             Result.retry()
         }
