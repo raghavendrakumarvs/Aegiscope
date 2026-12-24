@@ -547,6 +547,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun visibleMonitoringApps(): List<AppInfo> = apps.filter { app ->
+        app.packageName != packageName &&
         (app.appName.contains(monitorQuery, true) || app.packageName.contains(monitorQuery, true)) &&
             when (monitorFilter) {
                 "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
@@ -620,6 +621,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
+        app.packageName != packageName &&
         (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
         when (protectFilter) {
             "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
@@ -635,14 +637,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun fillProtectionRows(list: LinearLayout) {
         list.removeAllViews()
-        val found = apps.filter { app ->
-            (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
-            when (protectFilter) {
-                "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
-                "Selected" -> app.packageName in blocked
-                else -> true
-            }
-        }.sortedWith(compareByDescending<AppInfo> { it.packageName in blocked }.thenBy { it.appName.lowercase() })
+        val found = visibleProtectionApps()
+            .sortedWith(compareByDescending<AppInfo> { it.packageName in blocked }.thenBy { it.appName.lowercase() })
         list.addView(label(found.size.toString() + " APPLICATIONS", 10, MUTED, true).apply { setPadding(0, dp(5), 0, dp(6)) })
         addBatchedRows(list, found, 32, 5) { app ->
             val line = LinearLayout(this).apply {
