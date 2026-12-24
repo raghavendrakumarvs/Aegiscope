@@ -476,7 +476,13 @@ class OfflineVpnService : VpnService() {
         saveState(true, previousPackages, message, false, previousMode.ifBlank { "MONITOR" })
         return false
     }
+    override fun onUnbind(intent: Intent?): Boolean {
+        MonitorDiagnostics.record(this, "service_lifecycle=onUnbind")
+        return super.onUnbind(intent)
+    }
+
     override fun onRevoke() {
+        MonitorDiagnostics.record(this, "service_lifecycle=onRevoke")
         stopFirewall()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
