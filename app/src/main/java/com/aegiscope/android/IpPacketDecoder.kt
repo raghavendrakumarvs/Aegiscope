@@ -24,7 +24,6 @@ data class IpPacketMetadata(
 ) {
     val isDnsCandidate: Boolean
         get() = transport == IpTransport.UDP || transport == IpTransport.TCP
-            .let { transport == IpTransport.TCP || transport == IpTransport.UDP }
 }
 
 /**
