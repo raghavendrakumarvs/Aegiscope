@@ -84,6 +84,10 @@ app/build/outputs/apk/debug/app-debug.apk
 
 The GitHub Actions artifact is named `Aegiscope-2.0-debug`.
 
+
+### Stable CI debug signing
+GitHub Actions installable APKs use a persistent project development signing key. Configure the four repository Actions secrets described in [CI debug signing](docs/CI-DEBUG-SIGNING.md). Existing APKs signed by earlier ephemeral runners require a one-time uninstall before installing the first APK signed with the persistent key.
+
 ## Third-party software
 
 The 2.0 proof of concept includes Firestack, pinned to `com.celzero:firestack:d56e399fd5@aar`, under the Mozilla Public License 2.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt). No Firestack source files have been modified.
