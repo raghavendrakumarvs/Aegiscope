@@ -1,0 +1,86 @@
+name: Android emulator validation
+
+on:
+  push:
+    branches:
+      - feature/**
+  pull_request:
+    branches:
+      - main
+      - develop/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegiscope-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator-tests:
+    name: Monitor forwarding and VPN lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools emulator
+
+      - name: Install Android SDK platform
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+
+      - name: Prepare bundled Inter font
+        run: bash scripts/prepare-inter-font.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+
+      - name: Build app, probe app and instrumentation tests
+        run: gradle --no-daemon :probe:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Boot emulator and exercise Monitor
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install -r probe/build/outputs/apk/debug/probe-debug.apk
+            gradle --no-daemon :app:connectedDebugAndroidTest
+
+      - name: Upload emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Aegiscope-2.0.11-emulator-test-reports
+          path: |
+            app/build/reports/androidTests/connected/**
+            app/build/outputs/androidTest-results/connected/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload emulator-tested APK
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Aegiscope-2.0.11-emulator-tested
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
