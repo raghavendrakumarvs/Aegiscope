@@ -30,6 +30,8 @@ An Android application intelligence and privacy platform with three equally impo
 - Dedicated Privacy Intelligence screen for applications with reviewed sensitive access.
 - Dedicated Network Protection screen for selecting applications to block. Block selection is not part of the general app inventory.
 - Local selected-app state and Android VpnService drop-only packet handling.
+- Explicitly confirmed emergency mode that routes all applications (except the VPN-owning app, as enforced by Android) into the drop-only tunnel.
+- Verified exact-package classification for Indus by Sarvam (ai.sarvam.indus), plus expanded probable-AI name/package indicators.
 - Adaptive Aegis Mark launcher icon.
 - Product attribution: Aegiscope by 0sn1s.in; Created by Raghavendra Kumar VS.
 
@@ -68,7 +70,7 @@ APK output:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-GitHub Actions uploads the APK and checksum as the `Aegiscope-0.3.0-debug` artifact.
+GitHub Actions uploads the APK and checksum as the `Aegiscope-0.3.2-debug` artifact.
 
 ## Development and validation priorities
 
