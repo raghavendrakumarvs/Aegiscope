@@ -81,15 +81,15 @@ class MonitorForwardingInstrumentedTest {
                 }
             val connectivityDump = device.executeShellCommand("dumpsys connectivity")
                 .lineSequence().filter { it.contains("vpn", true) || it.contains("aegiscope", true) }
-                .takeLast(50).joinToString(" | ")
+                .toList().takeLast(50).joinToString(" | ")
             val serviceDump = device.executeShellCommand("dumpsys activity services com.aegiscope.android")
                 .lineSequence().filter { it.contains("OfflineVpnService", true) || it.contains("aegiscope", true) }
-                .takeLast(40).joinToString(" | ")
+                .toList().takeLast(40).joinToString(" | ")
             val logcat = device.executeShellCommand("logcat -d -t 800")
                 .lineSequence().filter {
                     it.contains("Aegiscope", true) || it.contains("AndroidRuntime", true) ||
                         it.contains("Vpn", true) || it.contains("firestack", true)
-                }.takeLast(80).joinToString(" | ")
+                }.toList().takeLast(80).joinToString(" | ")
             assertTrue(
                 "Android VPN network remained after Stop in cycle $cycle. Networks=$vpnNetworks; " +
                     "Diagnostics=$releaseDiagnostics; Connectivity=$connectivityDump; " +
