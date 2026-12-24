@@ -168,7 +168,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { tab = pair.first; render() }
             }
             item.addView(label(pair.second, 21, if (tab == pair.first || ((tab == "About" || tab == "IOC Feeds") && pair.first == "Settings")) TEAL else MUTED, true).apply { gravity = Gravity.CENTER })
-            item.addView(label(pair.first, 10, if (tab == pair.first || ((tab == "About" || tab == "IOC Feeds") && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings").apply { gravity = Gravity.CENTER; maxLines = 1 })
+            item.addView(label(if (pair.first == "Apps") "Intelligence" else pair.first, 10, if (tab == pair.first || (tab == "About" || tab == "IOC Feeds") && pair.first == "Settings") TEAL else MUTED, tab == pair.first || (tab == "About" || tab == "IOC Feeds") && pair.first == "Settings").apply { gravity = Gravity.CENTER; maxLines = 1 })
             nav.addView(item, LinearLayout.LayoutParams(0, dp(66), 1f))
         }
     }
@@ -480,10 +480,7 @@ class MainActivity : AppCompatActivity() {
             }
         }.getOrDefault("Local IOC database unavailable")
         content.addView(info("LOCAL IOC INTELLIGENCE", iocSummary, TEAL), params(0, 10))
-        secondary(content, "Import / replace local CSV indicator feed") {
-            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
-        }
-        content.addView(label("CSV format: type,value,category,severity,confidence,source,expires_at_epoch. Required columns: type and value. Supported types: domain, ipv4, ipv6, ip.", 11, MUTED).apply { setPadding(0, dp(6), 0, dp(12)) })
+        secondary(content, "Manage threat intelligence feeds") { tab = "IOC Feeds"; render() }
 
         content.addView(info(
             "Visibility limits",
@@ -749,15 +746,13 @@ class MainActivity : AppCompatActivity() {
         settingCard("⌕", "Scan settings", "Refresh installed-app inventory and privacy findings") {
             apps = scanner.scanInstalledApps(); toast("Application inventory refreshed."); render()
         }
+        settingCard("⌁", "Threat intelligence & IOC feeds", "Review community feed status and local indicator coverage") { tab = "IOC Feeds"; render() }
         settingCard("◉", "Privacy intelligence", "Review app permissions and special access") { tab = "Privacy"; render() }
         settingCard("◉", "Android privacy shortcuts", "Open Android privacy and permission controls") {
             try { startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } catch (_: Exception) { toast("Android privacy settings unavailable.") }
         }
         settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
             tab = "Protect"; render()
-        }
-        settingCard("⌁", "Threat intelligence & IOC feeds", "Configure community feeds, refresh indicators and review source status") {
-            tab = "IOC Feeds"; render()
         }
         content.addView(section("INFORMATION"))
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
@@ -962,7 +957,7 @@ class MainActivity : AppCompatActivity() {
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
         note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
         note("Threat intelligence is downloaded from ThreatFox and URLhaus community feeds into a local IOC database. A personal abuse.ch Auth-Key is required; background refresh is scheduled every six hours when Android permits.")
-        note("ThreatFox is operated by abuse.ch. URLhaus is operated by abuse.ch in partnership with Spamhaus. Aegiscope acknowledges these community contributions; see Threat Intelligence in Settings for source links and terms.")
+        note("ThreatFox is operated by abuse.ch. URLhaus is operated by abuse.ch in partnership with Spamhaus. Aegiscope acknowledges these community contributions; see Intelligence > Threat Intelligence & IOC Feeds for source links and terms.")
         note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
         note("ThreatFox and URLhaus community API use is subject to provider fair-use and commercial-use terms. Feed credentials belong to the user and are encrypted using Android Keystore.")
     }
