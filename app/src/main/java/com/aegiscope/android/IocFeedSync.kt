@@ -213,13 +213,17 @@ object IocFeedSync {
         val headers = rows.first().map { it.trim().lowercase(Locale.ROOT) }
         val urlIndex = headers.indexOf("url")
         val statusIndex = headers.indexOf("url_status")
+        val dateAddedIndex = headers.indexOf("dateadded")
         require(urlIndex >= 0 && statusIndex >= 0) { "URLhaus export is missing the expected URL/status columns." }
-        val expiry = System.currentTimeMillis() / 1000 + TimeUnit.DAYS.toSeconds(30)
+        val now = System.currentTimeMillis() / 1000
         val indicators = ArrayList<ThreatIndicator>()
         rows.drop(1).forEach { row ->
             if (row.size <= maxOf(urlIndex, statusIndex)) return@forEach
             if (!row[statusIndex].equals("online", true)) return@forEach
             val host = runCatching { URI(row[urlIndex].trim()).host }.getOrNull()?.trim('[', ']') ?: return@forEach
+            val addedAt = if (dateAddedIndex >= 0 && row.size > dateAddedIndex) parseUtc(row[dateAddedIndex]) else null
+            val expiry = (addedAt ?: now) + TimeUnit.DAYS.toSeconds(30)
+            if (expiry <= now) return@forEach
             val type = when {
                 host.contains(':') -> IndicatorType.IPV6
                 host.all { it.isDigit() || it == '.' } -> IndicatorType.IPV4
@@ -335,7 +339,7 @@ class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Wor
         val apiKey = IocCredentialStore.readKey(applicationContext) ?: return Result.success()
         return try {
             val summary = IocFeedSync.run(applicationContext, apiKey)
-            if (summary.successfulFeeds > 0) Result.success() else Result.retry()
+            if (summary.successfulFeeds > 0 && summary.failedFeeds == 0) Result.success() else Result.retry()
         } catch (_: Exception) {
             Result.retry()
         }
