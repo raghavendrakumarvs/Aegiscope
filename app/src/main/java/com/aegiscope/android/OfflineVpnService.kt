@@ -185,12 +185,13 @@ class OfflineVpnService : VpnService() {
             } finally {
                 iocDatabase.close()
             }
+            var bridgeForErrorCheck: AegiscopeFirestackBridge? = null
             val bridge = AegiscopeFirestackBridge(
                 this, accepted, LocalIocMatcher(activeIndicators)
             ) { message ->
                 Handler(Looper.getMainLooper()).postDelayed({
                     val current = getSharedPreferences(PREFS, MODE_PRIVATE)
-                    if (firestackBridge !== bridge) return@postDelayed
+                    if (firestackBridge !== bridgeForErrorCheck) return@postDelayed
                     if (current.getString(KEY_MODE, "OFF") != "MONITOR" ||
                         !current.getBoolean(KEY_ACTIVE, false)) return@postDelayed
                     MonitorDiagnostics.record(this, "monitor_forwarding_failed")
@@ -206,6 +207,7 @@ class OfflineVpnService : VpnService() {
                     }
                 }, 500)
             }
+            bridgeForErrorCheck = bridge
             firestackBridge = bridge
             val upstream = bridge.underlyingNetwork()
                 ?: throw IllegalStateException("No active Wi-Fi or mobile-data internet network is available.")
