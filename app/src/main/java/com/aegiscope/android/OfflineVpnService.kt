@@ -180,6 +180,7 @@ class OfflineVpnService : VpnService() {
             ) { message ->
                 Handler(Looper.getMainLooper()).postDelayed({
                     val current = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    if (firestackBridge !== bridge) return@postDelayed
                     if (current.getString(KEY_MODE, "OFF") != "MONITOR" ||
                         !current.getBoolean(KEY_ACTIVE, false)) return@postDelayed
                     MonitorDiagnostics.record(this, "monitor_forwarding_failed")
@@ -353,6 +354,9 @@ class OfflineVpnService : VpnService() {
                     timeoutMs = FIRESTACK_STOP_TIMEOUT_MS
                 )
                 if (stackStopped) {
+                    // Drain any callback already running, then reject all callbacks
+                    // from this session before releasing the Android-owned TUN fd.
+                    firestackBridge?.deactivate()
                     firestackTunnel = null
                     MonitorDiagnostics.record(this, "vpn_stop=firestack_stack_disabled")
                 } else {
