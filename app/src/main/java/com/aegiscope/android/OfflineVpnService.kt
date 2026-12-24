@@ -10,6 +10,8 @@ import android.net.VpnService
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import com.celzero.firestack.intra.Intra
@@ -144,6 +146,7 @@ class OfflineVpnService : VpnService() {
         var duplicatedTun: ParcelFileDescriptor? = null
         try {
             startAsForeground()
+            MonitorDiagnostics.record(this, "monitor_start=requested")
             val builder = Builder()
                 .setSession("Aegiscope network monitor")
                 .setMtu(1500)
@@ -176,8 +179,30 @@ class OfflineVpnService : VpnService() {
             } finally {
                 iocDatabase.close()
             }
-            val bridge = AegiscopeFirestackBridge(this, accepted, LocalIocMatcher(activeIndicators))
+            val bridge = AegiscopeFirestackBridge(
+                this, accepted, LocalIocMatcher(activeIndicators)
+            ) { message ->
+                Handler(Looper.getMainLooper()).post {
+                    MonitorDiagnostics.record(this, "monitor_forwarding_failed")
+                    val stopped = stopFirewall()
+                    if (stopped) {
+                        saveState(false, emptySet(), "Monitoring was stopped to restore normal connectivity: $message")
+                        updateNotification("Monitor stopped because forwarding failed. Open Aegiscope for diagnostics.")
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    } else {
+                        saveState(true, accepted, "Forwarding failed and VPN cleanup is incomplete: $message", false, "MONITOR")
+                        updateNotification("Monitor forwarding failed and VPN cleanup is incomplete. Retry Stop in Aegiscope.")
+                    }
+                }
+            }
             firestackBridge = bridge
+            val upstream = bridge.underlyingNetwork()
+                ?: throw IllegalStateException("No active Wi-Fi or mobile-data internet network is available.")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                builder.setUnderlyingNetworks(arrayOf(upstream))
+            }
+            MonitorDiagnostics.record(this, "monitor_underlying_network=available")
             duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
             val tunnel = Intra.connect3(duplicatedTun!!.fd.toLong(), 1500L, bridge)
             firestackTunnel = tunnel
@@ -189,8 +214,10 @@ class OfflineVpnService : VpnService() {
             duplicatedTun = null
 
             saveState(true, accepted, "", false, "MONITOR")
+            MonitorDiagnostics.record(this, "monitor_tunnel=connected selected_count=${accepted.size}")
             updateNotification("Monitoring network metadata for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
+            MonitorDiagnostics.record(this, "monitor_start_failed type=${error.javaClass.simpleName}")
             try { duplicatedTun?.close() } catch (_: Exception) {}
             if (stopFirewall()) {
                 saveState(false, emptySet(), error.message ?: "Unable to start network monitoring.")
@@ -314,6 +341,7 @@ class OfflineVpnService : VpnService() {
         // tunnel context, but its endpoint waiter may take several seconds to observe
         // cancellation and destroy the userspace stack. Keep both descriptors alive
         // until Firestack reports that the tunnel is actually disconnected.
+        MonitorDiagnostics.record(this, "vpn_stop=requested mode=$previousMode")
         val tunnel = firestackTunnel
         if (tunnel != null) {
             try {
@@ -378,10 +406,12 @@ class OfflineVpnService : VpnService() {
 
         if (resourcesClosed && failure == null) {
             saveState(false, emptySet(), "", false, "OFF")
+            MonitorDiagnostics.record(this, "vpn_stop=completed")
             return true
         }
 
         val message = failure ?: "VPN resources have not yet been confirmed as released."
+        MonitorDiagnostics.record(this, "vpn_stop=incomplete")
         saveState(true, previousPackages, message, false, previousMode.ifBlank { "MONITOR" })
         return false
     }
