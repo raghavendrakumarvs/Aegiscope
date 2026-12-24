@@ -228,6 +228,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(label("YOUR APPS", 22, WHITE, true))
         content.addView(row(label(apps.size.toString() + " applications discovered", 12, MUTED),
             actionText("Rescan") { apps = scanner.scanInstalledApps(); render() }))
+        val intelligence = card()
+        intelligence.addView(label("THREAT INTELLIGENCE", 12, TEAL, true))
+        intelligence.addView(label("Review locally stored indicators, community feed status and update history.", 12, MUTED))
+        secondary(intelligence, "Open IOC feed manager") { tab = "IOC Feeds"; render() }
+        content.addView(intelligence, params(10, 8))
         val search = EditText(this).apply {
             hint = "Search apps or package names"; setSingleLine(true)
             setTextColor(WHITE); setHintTextColor(MUTED); textSize = 14f
