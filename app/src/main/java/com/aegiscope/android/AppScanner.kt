@@ -15,27 +15,6 @@ class AppScanner(private val context: Context) {
 
     // Exact package records are stronger evidence than display-name heuristics.
     // These records identify known package IDs; they do not verify publisher signatures.
-    private val knownAiPackages = mapOf(
-        "com.openai.chatgpt" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "ai.sarvam.indus" to "Indus by Sarvam package identifier, confirmed against its Google Play listing.",
-        "com.anthropic.claude" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "com.google.android.apps.bard" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "com.microsoft.copilot" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "com.perplexity.ai" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "com.poe.android" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "com.deepseek.chat" to "Package identifier is in the Aegiscope known-AI catalogue.",
-        "ai.x.grok" to "Package identifier is in the Aegiscope known-AI catalogue."
-    )
-
-    private val aiTokens = setOf(
-        "openai", "chatgpt", "anthropic", "claude", "gemini", "bard",
-        "copilot", "perplexity", "deepseek", "grok", "mistral",
-        "midjourney", "characterai", "poe", "sarvam", "indus",
-        "krutrim", "llama", "qwen", "kimi", "zhipu", "minimax",
-        "you.com", "youai", "phind", "janitorai", "replika",
-        "huggingchat", "huggingface", "blackbox", "writesonic",
-        "jasper", "rytr", "notion ai", "meta ai", "le chat"
-    )
 
     private data class PermissionRule(
         val label: String,
@@ -121,13 +100,25 @@ class AppScanner(private val context: Context) {
                 )
             )
 
-            val (aiStatus, evidence) = classifyAi(packageName, label)
+            val componentNames = buildList {
+                packageInfo?.activities?.forEach { add(it.name) }
+                packageInfo?.services?.forEach { add(it.name) }
+                packageInfo?.receivers?.forEach { add(it.name) }
+                packageInfo?.providers?.forEach { add(it.name) }
+            }
+            val metadataKeys = application.metaData?.keySet()?.toList().orEmpty()
+            val aiAssessment = AiAppClassifier.classify(
+                packageName = packageName,
+                appLabel = label,
+                componentNames = componentNames,
+                metadataKeys = metadataKeys
+            )
             AppInfo(
                 appName = label,
                 packageName = packageName,
                 isSystemApp = (application.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                aiStatus = aiStatus,
-                aiEvidence = evidence,
+                aiStatus = aiAssessment.status,
+                aiEvidence = aiAssessment.evidence.joinToString("\\n• ", prefix = "• "),
                 permissions = findings,
                 specialAccess = special
             )
@@ -142,34 +133,14 @@ class AppScanner(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 33) {
             packageManager.getPackageInfo(
                 packageName,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())
+                PackageManager.PackageInfoFlags.of((PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS).toLong())
             )
         } else {
             @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+            packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS)
         }
     } catch (_: Exception) {
         null
-    }
-
-    private fun classifyAi(packageName: String, label: String): Pair<AiStatus, String> {
-        knownAiPackages[packageName]?.let {
-            return AiStatus.IDENTIFIED to it
-        }
-
-        val packageParts = packageName.lowercase()
-            .split(Regex("[._-]+"))
-            .filter { it.isNotBlank() }
-        val nameParts = label.lowercase()
-            .split(Regex("[^a-z0-9]+"))
-            .filter { it.isNotBlank() }
-
-        val match = aiTokens.firstOrNull { it in packageParts || it in nameParts }
-        return if (match != null) {
-            AiStatus.PROBABLE to "Name or package token matched the heuristic '$match'. This is not publisher verification."
-        } else {
-            AiStatus.UNKNOWN to "No known AI package or matching AI-related name token was found. Embedded AI functionality may still exist."
-        }
     }
 
     private fun enabledServicePackages(setting: String): Set<String> {
