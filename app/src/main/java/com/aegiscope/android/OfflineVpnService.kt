@@ -54,10 +54,12 @@ class OfflineVpnService : VpnService() {
                 startFirewall(packages, emergency)
             }
             ACTION_START_MONITOR -> {
+                MonitorDiagnostics.record(this, "service_action=monitor_start_received")
                 val packages = intent.getStringArrayListExtra(EXTRA_MONITORED_PACKAGES).orEmpty()
                 startMonitor(packages)
             }
             ACTION_STOP -> {
+                MonitorDiagnostics.record(this, "service_action=stop_received")
                 if (stopFirewall()) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
@@ -167,9 +169,6 @@ class OfflineVpnService : VpnService() {
                 throw IllegalStateException("Android did not accept any selected applications.")
             }
 
-            vpnInterface = builder.establish()
-                ?: throw IllegalStateException("Android did not establish the monitoring VPN interface.")
-
             val iocDatabase = IocDatabase(this)
             val activeIndicators = try {
                 iocDatabase.loadActiveIndicators()
@@ -199,10 +198,12 @@ class OfflineVpnService : VpnService() {
             firestackBridge = bridge
             val upstream = bridge.underlyingNetwork()
                 ?: throw IllegalStateException("No active Wi-Fi or mobile-data internet network is available.")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                builder.setUnderlyingNetworks(arrayOf(upstream))
-            }
-            MonitorDiagnostics.record(this, "monitor_underlying_network=available")
+            builder.setUnderlyingNetworks(arrayOf(upstream))
+            MonitorDiagnostics.record(this, "monitor_underlying_network=selected")
+            vpnInterface = builder.establish()
+                ?: throw IllegalStateException("Android did not establish the monitoring VPN interface.")
+
+            MonitorDiagnostics.record(this, "monitor_tun=established")
             duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
             val tunnel = Intra.connect3(duplicatedTun!!.fd.toLong(), 1500L, bridge)
             firestackTunnel = tunnel
