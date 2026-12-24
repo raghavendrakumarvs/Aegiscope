@@ -25,6 +25,11 @@ ip,2001:db8::8,scanner,low,low,test-feed,4102444800
         assertEquals("high \"confidence", result.indicators.single().severity)
     }
 
+    @Test fun acceptsUtf8BomBeforeTypeHeader() {
+        val result = IocCsvImporter.parse("\uFEFFtype,value\ndomain,bad.example")
+        assertEquals("bad.example", result.indicators.single().value)
+    }
+
     @Test fun deduplicatesByIndicatorIdentity() {
         val csv = """type,value,source
 domain,BAD.example,feed-a
