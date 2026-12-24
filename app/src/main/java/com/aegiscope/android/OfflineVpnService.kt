@@ -7,8 +7,6 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -36,7 +34,6 @@ class OfflineVpnService : VpnService() {
         private const val CHANNEL_ID = "aegiscope_firewall"
         private const val NOTIFICATION_ID = 4101
         private const val FIRESTACK_STOP_TIMEOUT_MS = 10_000L
-        private const val VPN_NETWORK_RELEASE_TIMEOUT_MS = 8_000L
         private const val IPV4_TUN_ADDRESS = "10.111.222.1"
         private const val IPV4_TUN_DNS = "10.111.222.3"
         private const val IPV6_TUN_ADDRESS = "fd66:f83a:c650::1"
@@ -355,8 +352,10 @@ class OfflineVpnService : VpnService() {
                 }
                 if (tunnel.isConnected) {
                     failure = "Firestack has not finished releasing its TUN endpoint. The VPN interface is being kept open; retry Stop."
+                    MonitorDiagnostics.record(this, "vpn_stop=firestack_timeout")
                 } else {
                     firestackTunnel = null
+                    MonitorDiagnostics.record(this, "vpn_stop=firestack_released")
                 }
             } catch (error: Exception) {
                 failure = "Firestack tunnel shutdown failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
@@ -380,7 +379,10 @@ class OfflineVpnService : VpnService() {
             }
         }
 
-        if (firestackTunnel == null && vpnInterface == null) firestackBridge = null
+        if (firestackTunnel == null && vpnInterface == null) {
+            firestackBridge = null
+            MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed")
+        }
 
         packetThread?.interrupt()
         packetThread?.let { thread ->
@@ -397,14 +399,8 @@ class OfflineVpnService : VpnService() {
         val resourcesClosed = firestackTunnel == null && vpnInterface == null &&
             (packetThread == null || !packetThread!!.isAlive)
 
-        if (resourcesClosed && failure == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val deadline = SystemClock.elapsedRealtime() + VPN_NETWORK_RELEASE_TIMEOUT_MS
-            while (hasOwnedVpnNetwork() && SystemClock.elapsedRealtime() < deadline) {
-                SystemClock.sleep(100)
-            }
-            if (hasOwnedVpnNetwork()) {
-                failure = "Android has not yet confirmed release of Aegiscope's VPN network. Retry Stop to verify cleanup."
-            }
+        if (resourcesClosed) {
+            MonitorDiagnostics.record(this, "vpn_stop=local_resources_released")
         }
 
         if (resourcesClosed && failure == null) {
@@ -414,23 +410,9 @@ class OfflineVpnService : VpnService() {
         }
 
         val message = failure ?: "VPN resources have not yet been confirmed as released."
-        MonitorDiagnostics.record(this, "vpn_stop=incomplete")
+        MonitorDiagnostics.record(this, "vpn_stop=incomplete reason=${if (failure?.contains("Firestack") == true) "firestack" else if (failure?.contains("interface close") == true) "tun_close" else "thread_or_resource"}")
         saveState(true, previousPackages, message, false, previousMode.ifBlank { "MONITOR" })
         return false
-    }
-
-    /**
-     * Android 11+ exposes the owning UID for a VPN Network to its owner.
-     * Use it to avoid treating a preference update as proof that our VPN disappeared.
-     */
-    private fun hasOwnedVpnNetwork(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        val connectivity = getSystemService(ConnectivityManager::class.java)
-        return connectivity.allNetworks.any { network ->
-            val capabilities = connectivity.getNetworkCapabilities(network)
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
-                capabilities.ownerUid == applicationInfo.uid
-        }
     }
 
     override fun onRevoke() {
