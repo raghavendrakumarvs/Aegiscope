@@ -51,10 +51,6 @@ class MonitorForwardingInstrumentedTest {
             context.startActivity(launch)
 
             val result = waitForProbe(context, 30_000)
-            assertEquals("DNS failed in cycle $cycle: $result", 1, result["dns"])
-            assertEquals("TCP failed in cycle $cycle: $result", 1, result["tcp"])
-            assertEquals("UDP failed in cycle $cycle: $result", 1, result["udp"])
-
             context.startService(Intent(context, OfflineVpnService::class.java).apply {
                 action = OfflineVpnService.ACTION_STOP
             })
@@ -77,6 +73,14 @@ class MonitorForwardingInstrumentedTest {
             SystemClock.sleep(1_000)
             assertEquals("Callbacks continued writing diagnostics after Stop in cycle $cycle",
                 quietSize, diagnostics.length())
+
+            val connectivityPassed = result["dns"] == "1" &&
+                result["tcp"] == "1" && result["udp"] == "1"
+            val diagnosticTail = diagnostics.readLines().takeLast(100).joinToString("\n")
+            assertTrue(
+                "Selected-app forwarding failed in cycle $cycle. Probe=$result\nDiagnostics:\n$diagnosticTail",
+                connectivityPassed
+            )
         }
     }
 
@@ -97,21 +101,22 @@ class MonitorForwardingInstrumentedTest {
         device.waitForIdle()
     }
 
-    private fun waitForProbe(context: Context, timeoutMs: Long): Map<String, Int> {
-        var last = emptyMap<String, Int>()
+    private fun waitForProbe(context: Context, timeoutMs: Long): Map<String, String> {
+        var last = emptyMap<String, String>()
         val complete = waitFor(timeoutMs) {
             val cursor = context.contentResolver.query(probeResults, null, null, null, null)
                 ?: return@waitFor false
             cursor.use {
                 if (!it.moveToFirst()) return@use
                 last = mapOf(
-                    "done" to it.getInt(it.getColumnIndexOrThrow("done")),
-                    "dns" to it.getInt(it.getColumnIndexOrThrow("dns")),
-                    "tcp" to it.getInt(it.getColumnIndexOrThrow("tcp")),
-                    "udp" to it.getInt(it.getColumnIndexOrThrow("udp"))
+                    "done" to it.getInt(it.getColumnIndexOrThrow("done")).toString(),
+                    "dns" to it.getInt(it.getColumnIndexOrThrow("dns")).toString(),
+                    "tcp" to it.getInt(it.getColumnIndexOrThrow("tcp")).toString(),
+                    "udp" to it.getInt(it.getColumnIndexOrThrow("udp")).toString(),
+                    "errors" to it.getString(it.getColumnIndexOrThrow("errors")).orEmpty()
                 )
             }
-            last["done"] == 1
+            last["done"] == "1"
         }
         assertTrue("Probe did not finish: $last", complete)
         return last
