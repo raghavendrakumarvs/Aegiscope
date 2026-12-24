@@ -294,7 +294,7 @@ class OfflineVpnService : VpnService() {
             .putBoolean(KEY_EMERGENCY, active && emergency)
             .putString(KEY_MODE, if (active) mode else "OFF")
             .putString(KEY_ERROR, error)
-            .apply()
+            .commit()
     }
 
     @Synchronized
