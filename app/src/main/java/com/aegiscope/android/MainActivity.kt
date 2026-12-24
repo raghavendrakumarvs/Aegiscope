@@ -204,7 +204,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(search, params(12, 12))
         content.addView(section("FILTER APPLICATIONS"))
         val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("All", "AI apps", "Likely AI", "Unknown").forEach { f ->
+        listOf("All", "AI apps", "Likely AI", "ML components", "Unknown").forEach { f ->
             val chip = actionText(f) { filter = f; render() }
             chip.textSize = 11f
             chip.background = rounded(if (filter == f) TEAL_DARK else CARD, 18)
@@ -228,6 +228,7 @@ class MainActivity : AppCompatActivity() {
             when (filter) {
                 "AI apps" -> it.aiStatus == AiStatus.IDENTIFIED
                 "Likely AI" -> it.aiStatus == AiStatus.PROBABLE
+                "ML components" -> it.aiStatus == AiStatus.ML_COMPONENTS
                 "Unknown" -> it.aiStatus == AiStatus.UNKNOWN
                 else -> true
             }
@@ -244,7 +245,7 @@ class MainActivity : AppCompatActivity() {
         val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         names.addView(label(app.appName, 15, WHITE, true))
         names.addView(label(app.packageName, 10, MUTED))
-        val tagLine = (if (app.aiStatus == AiStatus.IDENTIFIED) "AI APP" else if (app.aiStatus == AiStatus.PROBABLE) "LIKELY AI" else "NOT IDENTIFIED") +
+        val tagLine = (when (app.aiStatus) { AiStatus.IDENTIFIED -> "KNOWN AI APP"; AiStatus.PROBABLE -> "PROBABLE AI"; AiStatus.ML_COMPONENTS -> "AI/ML COMPONENTS"; AiStatus.UNKNOWN -> "NOT IDENTIFIED" }) +
             "  ·  " + (if (app.isSystemApp) "SYSTEM APP" else "USER APP")
         names.addView(label(tagLine, 10, if (app.aiStatus == AiStatus.IDENTIFIED) TEAL else MUTED, true))
         top.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
@@ -440,7 +441,7 @@ class MainActivity : AppCompatActivity() {
     private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
         (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
         when (protectFilter) {
-            "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
+            "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE || app.aiStatus == AiStatus.ML_COMPONENTS
             "Selected" -> app.packageName in blocked
             else -> true
         }
@@ -524,11 +525,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(about, params(14, 14))
         content.addView(section("WHAT AEGISCOPE DOES"))
         note("Reviews installed applications and their declared sensitive permissions.")
-        note("Identifies known AI packages and probable matches using transparent heuristics.")
+        note("Separates known AI package matches, probable app-name signals, and AI/ML SDK indicators exposed in app manifest components or metadata.")
         note("Shows special-access indicators and an explainable access-footprint score.")
         note("Provides selected-app network blocking through Android's local VPN interface.")
         content.addView(section("IMPORTANT LIMITATIONS"))
-        note("AI classification can be incomplete and does not verify publisher identity.")
+        note("AI classification is evidence-based but incomplete. Manifest SDK indicators do not prove active use, and package matches do not verify publisher signatures.")
         note("Permission grants do not prove that an application used or transmitted data.")
         note("VPN blocking requires device-level validation and does not restrict local data access.")
     }
@@ -594,6 +595,7 @@ class MainActivity : AppCompatActivity() {
     private fun aiLabel(app: AppInfo) = when (app.aiStatus) {
         AiStatus.IDENTIFIED -> "KNOWN AI PACKAGE"
         AiStatus.PROBABLE -> "PROBABLE AI"
+        AiStatus.ML_COMPONENTS -> "AI/ML COMPONENTS DETECTED"
         AiStatus.UNKNOWN -> "AI NOT IDENTIFIED"
     }
     private fun card() = LinearLayout(this).apply {
