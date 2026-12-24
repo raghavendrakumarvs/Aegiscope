@@ -92,10 +92,12 @@ GitHub Actions installable APKs use a persistent project development signing key
 
 The 2.0 proof of concept includes Firestack, pinned to `com.celzero:firestack:d56e399fd5@aar`, under the Mozilla Public License 2.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt). No Firestack source files have been modified.
 
-## Privacy and security
-- App inventory, network events and IOC matching remain local in the current implementation.
-- No observed domains, destination IPs or application inventory are sent to threat-intelligence providers.
-- Feed update networking will be added separately and must not upload observed traffic.
+## Internet connectivity and privacy
+- An internet connection is required to download and update supported threat-intelligence feeds (currently ThreatFox and URLhaus). A personal abuse.ch Auth-Key is required for these provider APIs.
+- Feed updates are the app's intended internet dependency. Application intelligence, privacy assessment, network monitoring, matching against indicators already downloaded, and network protection are processed locally on the Android device. Previously downloaded indicators remain available for offline matching.
+- Feed providers may receive standard connection metadata when Aegiscope requests updates, such as the public IP address, request time and client information exposed by the connection. The exact metadata depends on the network and HTTP client behaviour.
+- Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, IOC matches or device activity to Aegiscope or feed-provider servers.
+- Aegiscope does not operate a remote VPN server and does not use analytics, advertising trackers or telemetry.
 - Do not submit signing keys, passwords, API tokens or sensitive device diagnostics to public issues. Report security concerns privately to the repository maintainer.
 
 ## Licence
