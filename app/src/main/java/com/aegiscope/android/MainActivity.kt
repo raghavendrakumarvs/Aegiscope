@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.text.InputType
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
@@ -39,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private val monitored = linkedSetOf<String>()
     private val iconCache = HashMap<String, Drawable>()
     private var tab = "Home"
+    private var protectionSection = "Protect"
     private var query = ""
     private var filter = "All"
     private var protectQuery = ""
@@ -80,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         blocked.addAll(prefs.getStringSet("blocked_packages", emptySet()).orEmpty())
         monitored.addAll(prefs.getStringSet("monitored_packages", emptySet()).orEmpty())
         apps = scanner.scanInstalledApps()
+        IocFeedRefreshScheduler.schedule(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
@@ -145,19 +148,27 @@ class MainActivity : AppCompatActivity() {
 
     private fun render() {
         content.removeAllViews()
-        when (tab) { "Home" -> home(); "Apps" -> appInventory(); "Privacy" -> privacyOverview(); "Protect" -> protect(); "About" -> about(); else -> settings() }
+        when (tab) {
+            "Home" -> home()
+            "Apps" -> appInventory()
+            "Privacy" -> privacyOverview()
+            "Protect" -> if (protectionSection == "Monitor") monitorScreen() else protect()
+            "IOC Feeds" -> iocFeeds()
+            "About" -> about()
+            else -> settings()
+        }
         val nav = (content.parent?.parent as? ViewGroup)?.findViewWithTag<LinearLayout>("bottom_nav") ?: return
         nav.removeAllViews()
         listOf("Home" to "⌂", "Apps" to "▦", "Privacy" to "◉", "Protect" to "⬡", "Settings" to "⚙").forEach { pair ->
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                background = rounded(if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL_DARK else Color.TRANSPARENT, 16)
+                background = rounded(if (tab == pair.first || ((tab == "About" || tab == "IOC Feeds") && pair.first == "Settings")) TEAL_DARK else Color.TRANSPARENT, 16)
                 setPadding(dp(3), dp(3), dp(3), dp(3))
                 minimumHeight = dp(66)
                 setOnClickListener { tab = pair.first; render() }
             }
-            item.addView(label(pair.second, 21, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, true).apply { gravity = Gravity.CENTER })
-            item.addView(label(pair.first, 10, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings").apply { gravity = Gravity.CENTER; maxLines = 1 })
+            item.addView(label(pair.second, 21, if (tab == pair.first || ((tab == "About" || tab == "IOC Feeds") && pair.first == "Settings")) TEAL else MUTED, true).apply { gravity = Gravity.CENTER })
+            item.addView(label(pair.first, 10, if (tab == pair.first || ((tab == "About" || tab == "IOC Feeds") && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings").apply { gravity = Gravity.CENTER; maxLines = 1 })
             nav.addView(item, LinearLayout.LayoutParams(0, dp(66), 1f))
         }
     }
@@ -198,7 +209,7 @@ class MainActivity : AppCompatActivity() {
                 else -> "Select apps to monitor or restrict in Network protection."
             }, 13, MUTED
         ))
-        secondary(status, "Open network protection") { tab = "Protect"; render() }
+        secondary(status, "Open network protection") { tab = "Protect"; protectionSection = if (mode == "MONITOR") "Monitor" else "Protect"; render() }
         content.addView(status)
         content.addView(section("ABOUT THE ASSESSMENT"))
         note("AI classification uses package records and heuristics; it does not verify publisher identity.")
@@ -422,8 +433,24 @@ class MainActivity : AppCompatActivity() {
         if (found.isEmpty()) list.addView(info("No matching access findings", "Try another search. Applications without reviewed sensitive access are not listed here.", MUTED))
     }
 
+    private fun addProtectionSubnav() {
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = rounded(SURFACE, 14); setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        val protectTab = actionText("Protect") { protectionSection = "Protect"; render() }.apply {
+            background = rounded(if (protectionSection == "Protect") TEAL_DARK else Color.TRANSPARENT, 11)
+            setTextColor(if (protectionSection == "Protect") TEAL else MUTED)
+        }
+        val monitorTab = actionText("Monitor") { protectionSection = "Monitor"; render() }.apply {
+            background = rounded(if (protectionSection == "Monitor") TEAL_DARK else Color.TRANSPARENT, 11)
+            setTextColor(if (protectionSection == "Monitor") TEAL else MUTED)
+        }
+        tabs.addView(protectTab, LinearLayout.LayoutParams(0, dp(42), 1f))
+        tabs.addView(monitorTab, LinearLayout.LayoutParams(0, dp(42), 1f))
+        content.addView(tabs, params(8, 12))
+    }
+
     private fun protect() {
         content.addView(label("NETWORK PROTECTION", 22, WHITE, true))
+        addProtectionSubnav()
         val prefsNow = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
         val on = active()
         val mode = prefsNow.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
@@ -505,6 +532,8 @@ class MainActivity : AppCompatActivity() {
             render()
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         content.addView(bulk, params(7, 2))
+        val startBlock = primary(content, if (mode == "FIREWALL") "Apply selected app block rules" else "Block selected apps") { prepareFirewall() }
+        startBlock.isEnabled = blocked.isNotEmpty()
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
         content.addView(list, params(10, 0))
         fillProtectionRows(list)
@@ -513,10 +542,23 @@ class MainActivity : AppCompatActivity() {
         modeCard.addView(label("Selected applications only", 15, WHITE, true))
         modeCard.addView(label("Only the applications selected above are routed into the local drop-only firewall. Other applications are not added to the tunnel.", 12, MUTED))
         content.addView(modeCard, params(12, 10))
-        val startBlock = primary(content, if (mode == "FIREWALL") "Apply selected app block rules" else "Start network blocking") { prepareFirewall() }
-        startBlock.isEnabled = blocked.isNotEmpty()
 
-        content.addView(section("APP NETWORK MONITORING"))
+        val error = prefsNow.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
+        if (error.isNotBlank()) content.addView(info("Network protection message", error, AMBER), params(8, 0))
+    }
+
+
+    private fun monitorScreen() {
+        content.addView(label("NETWORK MONITORING", 22, WHITE, true))
+        addProtectionSubnav()
+        val prefsNow = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+        val on = active()
+        val mode = prefsNow.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
+        val status = card()
+        status.addView(label(if (mode == "MONITOR" && on) "●  PASSIVE MONITOR ACTIVE" else "○  MONITOR INACTIVE", 12, if (mode == "MONITOR" && on) TEAL else MUTED, true))
+        status.addView(label(if (mode == "MONITOR" && on) "Monitoring selected apps while forwarding their traffic. Blocking is not enabled in this mode." else "Choose applications and start passive monitoring. Their network connectivity should continue normally.", 13, MUTED))
+        content.addView(status, params(8, 10))
+        content.addView(section("SELECT APPS TO MONITOR"))
         content.addView(label("Choose apps whose network connections and visible DNS activity should be observed while their traffic continues to work.", 12, MUTED))
         content.addView(row(label("SELECT APPS TO MONITOR", 12, TEAL, true),
             label(monitored.size.toString() + " selected", 12, MUTED, true)))
@@ -551,12 +593,12 @@ class MainActivity : AppCompatActivity() {
             render()
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         content.addView(monitorBulk, params(7, 2))
+        val startMonitorButton = primary(content, if (mode == "MONITOR") "Apply monitored app selection" else "Start monitoring selected apps") { prepareMonitor() }
+        startMonitorButton.isEnabled = monitored.isNotEmpty()
         val monitorList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "monitor_rows" }
         content.addView(monitorList, params(10, 0))
         fillMonitoringRows(monitorList)
-        val startMonitorButton = primary(content, if (mode == "MONITOR") "Apply monitored app selection" else "Start monitoring selected apps") { prepareMonitor() }
-        startMonitorButton.isEnabled = monitored.isNotEmpty()
-        secondary(content, "Stop network protection / monitoring") { stopFirewall() }
+        secondary(content, "Stop network monitoring") { stopFirewall() }
 
         content.addView(section("RECENT NETWORK EVENTS"))
         val events = NetworkEventStore.snapshot(30).asReversed()
@@ -578,8 +620,9 @@ class MainActivity : AppCompatActivity() {
             secondary(content, "Clear recent event history") { NetworkEventStore.clear(); render() }
         }
 
+
         val error = prefsNow.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
-        if (error.isNotBlank()) content.addView(info("Network protection message", error, AMBER), params(8, 0))
+        if (error.isNotBlank()) content.addView(info("Network monitor message", error, AMBER), params(8, 0))
     }
 
     private fun visibleMonitoringApps(): List<AppInfo> = apps.filter { app ->
@@ -713,16 +756,138 @@ class MainActivity : AppCompatActivity() {
         settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
             tab = "Protect"; render()
         }
-        settingCard("⌁", "Import local IOC feed", "Load domain and IP indicators from a validated CSV file") {
-            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+        settingCard("⌁", "Threat intelligence & IOC feeds", "Configure community feeds, refresh indicators and review source status") {
+            tab = "IOC Feeds"; render()
         }
-        val iocCount = runCatching { IocDatabase(this).use { it.loadActiveIndicators().size } }.getOrDefault(0)
-        content.addView(label("$iocCount active local indicators · stored only on this device", 11, MUTED).apply { setPadding(0, dp(4), 0, dp(10)) })
         content.addView(section("INFORMATION"))
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
             tab = "About"; render()
         }
         content.addView(label("Your application inventory and assessment are processed locally in this build. No analytics or remote inventory upload.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+    }
+
+
+    private fun iocFeeds() {
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(actionText("‹  Settings") { tab = "Settings"; render() })
+        header.addView(label("THREAT INTELLIGENCE", 12, TEAL, true).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(header)
+        content.addView(label("IOC FEED MANAGER", 22, WHITE, true), params(12, 0))
+        content.addView(label("Aegiscope downloads community threat indicators directly to this device. Network observations are never uploaded to feed providers.", 13, MUTED))
+        val (count, statuses) = runCatching {
+            IocDatabase(this).use { db -> db.loadActiveIndicators().size to db.feedStatuses() }
+        }.getOrElse { 0 to emptyList() }
+        val summary = card()
+        summary.addView(label(count.toString(), 32, WHITE, true))
+        summary.addView(label("ACTIVE LOCAL INDICATORS", 11, TEAL, true))
+        summary.addView(label("Stored on this device · exact domain/IP matching · expired indicators excluded", 11, MUTED))
+        content.addView(summary, params(12, 10))
+
+        val configured = IocCredentialStore.hasKey(this)
+        val credential = card()
+        credential.addView(label("ABUSE.CH COMMUNITY API ACCESS", 13, TEAL, true))
+        credential.addView(label(if (configured) "Personal Auth-Key configured and encrypted with Android Keystore." else "A personal free Auth-Key is required to download ThreatFox and URLhaus datasets. Aegiscope does not contain a shared API key.", 12, MUTED))
+        primary(credential, if (configured) "Replace abuse.ch API key" else "Configure free abuse.ch API key") { configureAbuseKey() }
+        if (configured) secondary(credential, "Remove saved API key") {
+            IocCredentialStore.clear(this)
+            toast("Saved feed credential removed.")
+            render()
+        }
+        secondary(credential, "Get a free API key from abuse.ch") { openExternal("https://auth.abuse.ch/") }
+        content.addView(credential, params(0, 10))
+
+        val sync = card()
+        sync.addView(label("AUTOMATIC FEED UPDATES", 13, TEAL, true))
+        sync.addView(label("Background refresh is scheduled every 6 hours when Android permits network work. You can also request an update now. Android battery restrictions may delay scheduled runs.", 12, MUTED))
+        val update = primary(sync, "Update feeds now") { requestIocRefresh() }
+        update.isEnabled = configured
+        content.addView(sync, params(0, 10))
+
+        content.addView(section("FEED STATUS"))
+        if (statuses.isEmpty()) {
+            content.addView(info("No feed updates yet", if (configured) "Configure the key and run an update to populate the local IOC database." else "Configure your free abuse.ch Auth-Key to enable automatic IOC downloads.", MUTED))
+        } else {
+            statuses.forEach { status ->
+                val item = card()
+                val title = when (status.feedId) {
+                    "threatfox" -> "ThreatFox · abuse.ch"
+                    "urlhaus" -> "URLhaus · abuse.ch / Spamhaus"
+                    else -> status.feedId
+                }
+                item.addView(label(title, 14, WHITE, true))
+                item.addView(label(status.status + " · Last success: " + (status.lastSuccessEpochSeconds?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it * 1000)) } ?: "Never"), 11, if (status.status == "SUCCESS") TEAL else AMBER))
+                if (!status.error.isNullOrBlank()) item.addView(label(status.error, 11, MUTED))
+                content.addView(item, params(5, 0))
+            }
+        }
+
+        content.addView(section("COMMUNITY SOURCE CREDITS"))
+        val credits = card()
+        credits.addView(label("ThreatFox", 15, WHITE, true))
+        credits.addView(label("Threat intelligence and malware command-and-control indicators. Operated by abuse.ch.", 12, MUTED))
+        secondary(credits, "ThreatFox website and API documentation") { openExternal("https://threatfox.abuse.ch/api/") }
+        credits.addView(label("URLhaus", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+        credits.addView(label("Community malware-URL intelligence. Operated by abuse.ch in partnership with Spamhaus.", 12, MUTED))
+        secondary(credits, "URLhaus website and API documentation") { openExternal("https://urlhaus.abuse.ch/api/") }
+        credits.addView(label("Feodo Tracker", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+        credits.addView(label("Additional abuse.ch community research source. Not currently counted as an active feed in this build.", 12, MUTED))
+        secondary(credits, "Feodo Tracker information") { openExternal("https://feodotracker.abuse.ch/") }
+        content.addView(credits)
+
+        content.addView(section("ADVANCED / MANUAL IMPORT"))
+        secondary(content, "Import local CSV indicators") {
+            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+        }
+        content.addView(label("CSV import remains available for researchers, but it is not required for normal feed operation.", 11, MUTED))
+
+        content.addView(section("DATA AND USAGE NOTES"))
+        note("Only supported exact-match domain, IPv4 and IPv6 indicators are imported. URL paths, hashes and IP:port combinations are not matched by the current network monitor.")
+        note("ThreatFox API requests retrieve its rolling seven-day IOC window; locally merged indicators retain their source expiry window.")
+        note("URLhaus domain/IP matches are derived from currently online malware-distribution URLs in its recent export.")
+        note("Community API access is free under provider fair-use terms. Commercial or for-profit use may require an enhanced subscription; review provider terms before distribution.")
+        note("A match is a threat-intelligence correlation, not proof that an application or device is compromised.")
+    }
+
+    private fun configureAbuseKey() {
+        val input = EditText(this).apply {
+            hint = "Paste your personal abuse.ch Auth-Key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(WHITE)
+            setHintTextColor(MUTED)
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Configure abuse.ch API key")
+            .setMessage("Create a free personal Auth-Key at auth.abuse.ch. The key is stored as AES-GCM ciphertext using an Android Keystore key. It is sent only to the provider APIs during feed downloads.")
+            .setView(input)
+            .setPositiveButton("Save securely") { _, _ ->
+                try {
+                    IocCredentialStore.saveKey(this, input.text?.toString().orEmpty())
+                    toast("API key saved securely.")
+                    IocFeedRefreshScheduler.refreshNow(this)
+                    content.postDelayed({ render() }, 900)
+                } catch (error: Exception) {
+                    toast("Unable to save API key: ${error.message}")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun requestIocRefresh() {
+        if (!IocCredentialStore.hasKey(this)) {
+            configureAbuseKey()
+            return
+        }
+        IocFeedRefreshScheduler.refreshNow(this)
+        toast("IOC feed update queued. Status will refresh when the download completes.")
+        content.postDelayed({ render() }, 1800)
+    }
+
+    private fun openExternal(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (_: Exception) { toast("Unable to open the provider website.") }
     }
 
     private fun importIocCsv(uri: Uri) {
@@ -796,8 +961,10 @@ class MainActivity : AppCompatActivity() {
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
         note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
-        note("Local IOC matching uses the imported on-device indicator set. CSV import is available in Settings; automatic provider updates are not yet implemented.")
+        note("Threat intelligence is downloaded from ThreatFox and URLhaus community feeds into a local IOC database. A personal abuse.ch Auth-Key is required; background refresh is scheduled every six hours when Android permits.")
+        note("ThreatFox is operated by abuse.ch. URLhaus is operated by abuse.ch in partnership with Spamhaus. Aegiscope acknowledges these community contributions; see Threat Intelligence in Settings for source links and terms.")
         note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
+        note("ThreatFox and URLhaus community API use is subject to provider fair-use and commercial-use terms. Feed credentials belong to the user and are encrypted using Android Keystore.")
     }
 
     private fun settingCard(symbol: String, title: String, description: String, click: () -> Unit) {
