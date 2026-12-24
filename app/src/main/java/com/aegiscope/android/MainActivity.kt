@@ -1034,7 +1034,7 @@ class MainActivity : AppCompatActivity() {
         settingCard("⌕", "Scan settings", "Refresh installed-app inventory and privacy findings") {
             apps = scanner.scanInstalledApps(); toast("Application inventory refreshed."); render()
         }
-        settingCard("⌁", "Threat intelligence & IOC feeds", "Review community feed status and local indicator coverage") { tab = "IOC Feeds"; render() }
+        settingCard("⌁", "Threat protection", "Review downloaded community threat data and update status") { tab = "IOC Feeds"; render() }
         settingCard("◉", "Privacy intelligence", "Review app permissions and special access") { tab = "Privacy"; render() }
         settingCard("◉", "Android privacy shortcuts", "Open Android privacy and permission controls") {
             try { startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } catch (_: Exception) { toast("Android privacy settings unavailable.") }
@@ -1064,7 +1064,7 @@ class MainActivity : AppCompatActivity() {
         val summary = card()
         summary.addView(label(count.toString(), 32, WHITE, true))
         summary.addView(label("ACTIVE LOCAL INDICATORS", 11, TEAL, true))
-        summary.addView(label("Stored on this device · exact domain/IP matching · expired indicators excluded", 11, MUTED))
+        summary.addView(label("Stored on this device · domain/IP matching and network-range checks · expired indicators excluded", 11, MUTED))
         content.addView(summary, params(12, 10))
 
         val configured = IocCredentialStore.hasKey(this)
@@ -1090,7 +1090,7 @@ class MainActivity : AppCompatActivity() {
 
         content.addView(section("FEED STATUS"))
         if (statuses.isEmpty()) {
-            content.addView(info("Threat feeds have not been downloaded yet", if (configured) "Configure the key and run an update to populate the local IOC database." else "Connect to the internet and tap Update threat intelligence. No account or API key is required for the built-in community feeds.", MUTED))
+            content.addView(info("Threat feeds have not been downloaded yet", "Connect to the internet and tap Update threat intelligence. The built-in community feeds do not require an account or key.", MUTED))
         } else {
             statuses.forEach { status ->
                 val item = card()
@@ -1122,12 +1122,6 @@ class MainActivity : AppCompatActivity() {
         credits.addView(label("URLhaus", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
         credits.addView(label("Community malware-URL intelligence. Operated by abuse.ch in partnership with Spamhaus.", 12, MUTED))
         secondary(credits, "URLhaus website and API documentation") { openExternal("https://urlhaus.abuse.ch/api/") }
-        credits.addView(label("Feodo Tracker", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
-        credits.addView(label("Recommended botnet command-and-control IP blocklist. Downloaded directly without an API key.", 12, MUTED))
-        secondary(credits, "Feodo Tracker feed and terms") { openExternal("https://feodotracker.abuse.ch/blocklist/") }
-        credits.addView(label("Spamhaus DROP", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
-        credits.addView(label("High-confidence malicious IPv4/IPv6 network ranges. Credit to The Spamhaus Project; automated downloads are limited to once per day.", 12, MUTED))
-        secondary(credits, "Spamhaus DROP data and terms") { openExternal("https://www.spamhaus.org/blocklists/do-not-route-or-peer/") }
         content.addView(credits)
 
         content.addView(section("ADVANCED / MANUAL IMPORT"))
@@ -1142,7 +1136,7 @@ class MainActivity : AppCompatActivity() {
         note("Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, IOC matches or device activity to Aegiscope or feed-provider servers.")
         note("Aegiscope has no remote VPN server and does not use analytics, advertising trackers or telemetry.")
         content.addView(section("DATA AND USAGE NOTES"))
-        note("Network matching supports exact domains and IP addresses, plus IPv4/IPv6 ranges from Spamhaus DROP. URL paths, file hashes and IP:port combinations are not matched by the current network monitor.")
+        note("Network matching supports exact domains and IP addresses, plus IPv4/IPv6 network ranges from Spamhaus DROP. URL paths, file hashes and IP:port combinations are not matched by the current network monitor.")
         note("Feodo Tracker recommended C2 IP indicators and Spamhaus DROP network ranges are updated directly from their providers. Spamhaus DROP is refreshed no more than once per day.")
         note("Optional ThreatFox and URLhaus sources are added only when a personal abuse.ch key is configured. The default feeds work without credentials.")
         note("Feodo Tracker and Spamhaus DROP are direct community feeds with provider-specific usage and attribution terms. Optional ThreatFox/URLhaus API access may have separate fair-use and commercial terms.")
