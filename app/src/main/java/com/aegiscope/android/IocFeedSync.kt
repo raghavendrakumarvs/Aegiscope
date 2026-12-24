@@ -44,7 +44,7 @@ object IocCredentialStore {
 
     fun saveKey(context: Context, rawKey: String) {
         val key = rawKey.trim()
-        require(key.length in 16..256 && key.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+        require(key.length in 16..256 && key.all { it.code in 33..126 }) {
             "The API key format is not valid."
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
