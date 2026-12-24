@@ -249,6 +249,29 @@ class OfflineVpnService : VpnService() {
         }
     }
 
+    private fun firestackTunState(tunnel: Tunnel): String {
+        return try {
+            val statMethod = tunnel.javaClass.methods.firstOrNull {
+                it.name.equals("stat", ignoreCase = true) && it.parameterCount == 0
+            } ?: return "firestack_stat_method=unavailable"
+            val stat = statMethod.invoke(tunnel) ?: return "firestack_stat=null"
+            fun read(target: Any?, names: Set<String>): Any? {
+                if (target == null) return null
+                val getter = target.javaClass.methods.firstOrNull {
+                    it.parameterCount == 0 && names.any { name -> it.name.equals(name, ignoreCase = true) }
+                } ?: return null
+                return getter.invoke(target)
+            }
+            val tunStat = read(stat, setOf("tun", "getTun"))
+            val open = read(tunStat, setOf("open", "getOpen", "isOpen"))
+            val up = read(tunStat, setOf("up", "getUp", "isUp"))
+            val epStats = read(tunStat, setOf("epStats", "getEpStats"))
+            "firestack_tun_open=$open firestack_tun_up=$up firestack_ep_stats=$epStats"
+        } catch (error: Exception) {
+            "firestack_stat_error=${error.javaClass.simpleName}"
+        }
+    }
+
     private fun startAsForeground() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -376,11 +399,23 @@ class OfflineVpnService : VpnService() {
                     // but the pinned Firestack implementation leaves endpoint disposal to
                     // Unlink(). Close that owned duplicate before releasing Android's fd.
                     firestackBridge?.deactivate()
-                    MonitorDiagnostics.record(this, "vpn_stop=firestack_stack_disabled")
+                    MonitorDiagnostics.record(
+                        this,
+                        "vpn_stop=firestack_stack_disabled ${firestackTunState(tunnel)}"
+                    )
                     try {
-                        tunnel.unlink()
-                        firestackTunnel = null
-                        MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlinked")
+                        val unlinkResult: Any? = tunnel.unlink()
+                        val unlinkError = (unlinkResult as? String)?.takeIf { it.isNotBlank() }
+                        if (unlinkError != null) {
+                            failure = "Firestack TUN unlink reported: $unlinkError"
+                            MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlink_failed result=$unlinkError")
+                        } else {
+                            firestackTunnel = null
+                            MonitorDiagnostics.record(
+                                this,
+                                "vpn_stop=firestack_tun_unlinked resultType=${unlinkResult?.javaClass?.name ?: "null"} result=$unlinkResult ${firestackTunState(tunnel)}"
+                            )
+                        }
                     } catch (error: Exception) {
                         failure = "Firestack TUN unlink failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
                         MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlink_failed type=${error.javaClass.simpleName}")
