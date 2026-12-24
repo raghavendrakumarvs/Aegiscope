@@ -64,13 +64,19 @@ class OfflineVpnService : VpnService() {
                 // down the lower-level netstack. Never block the service main thread.
                 Thread({
                     val stopped = stopFirewall()
-                    Handler(Looper.getMainLooper()).post {
-                        if (stopped) {
-                            stopForeground(STOP_FOREGROUND_REMOVE)
-                            stopSelf(startId)
-                        } else {
-                            updateNotification("STOP INCOMPLETE — VPN resources are still being released. Open Aegiscope and retry.")
+                    if (stopped) {
+                        MonitorDiagnostics.record(this, "service_stop_finalize=begin startId=$startId")
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        val stopAccepted = stopSelfResult(startId)
+                        MonitorDiagnostics.record(
+                            this,
+                            "service_stop_finalize=stopSelfResult_$stopAccepted startId=$startId"
+                        )
+                        if (!stopAccepted) {
+                            updateNotification("A newer VPN command arrived during Stop. Open Aegiscope and retry.")
                         }
+                    } else {
+                        updateNotification("STOP INCOMPLETE — VPN resources are still being released. Open Aegiscope and retry.")
                     }
                 }, "Aegiscope-VpnStop").apply {
                     isDaemon = true
@@ -442,7 +448,9 @@ class OfflineVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        stopFirewall()
+        MonitorDiagnostics.record(this, "service_lifecycle=onDestroy")
+        val released = stopFirewall()
+        MonitorDiagnostics.record(this, "service_lifecycle=onDestroy_cleanup_$released")
         super.onDestroy()
     }
 }
