@@ -1056,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
         header.addView(label("THREAT INTELLIGENCE", 12, TEAL, true).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL },
             LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(header)
-        content.addView(label("IOC FEED MANAGER", 22, WHITE, true), params(12, 0))
+        content.addView(label("COMMUNITY THREAT FEEDS", 22, WHITE, true), params(12, 0))
         content.addView(label("Internet access is used to download and update threat-intelligence feeds. Feed providers may receive standard connection metadata, including your public IP address, request time and client information exposed by the connection. Aegiscope does not upload monitored traffic or device intelligence.", 13, MUTED))
         val (count, statuses) = runCatching {
             IocDatabase(this).use { db -> db.loadActiveIndicators().size to db.feedStatuses() }
@@ -1069,15 +1069,15 @@ class MainActivity : AppCompatActivity() {
 
         val configured = IocCredentialStore.hasKey(this)
         val credential = card()
-        credential.addView(label("ABUSE.CH COMMUNITY API ACCESS", 13, TEAL, true))
-        credential.addView(label(if (configured) "Personal Auth-Key configured and encrypted with Android Keystore." else "A personal free Auth-Key is required to download ThreatFox and URLhaus datasets. Aegiscope does not contain a shared API key.", 12, MUTED))
-        primary(credential, if (configured) "Replace abuse.ch API key" else "Configure free abuse.ch API key") { configureAbuseKey() }
+        credential.addView(label("OPTIONAL ADVANCED SOURCES", 13, TEAL, true))
+        credential.addView(label(if (configured) "Personal Auth-Key configured and encrypted with Android Keystore." else "The built-in Feodo Tracker and Spamhaus feeds update automatically without an account or API key. You can optionally add your own abuse.ch key for additional ThreatFox and URLhaus intelligence.", 12, MUTED))
+        primary(credential, if (configured) "Replace abuse.ch API key" else "Add optional abuse.ch key") { configureAbuseKey() }
         if (configured) secondary(credential, "Remove saved API key") {
             IocCredentialStore.clear(this)
             toast("Saved feed credential removed.")
             render()
         }
-        secondary(credential, "Get a free API key from abuse.ch") { openExternal("https://auth.abuse.ch/") }
+        secondary(credential, "Get optional advanced feed access") { openExternal("https://auth.abuse.ch/") }
         content.addView(credential, params(0, 10))
 
         val sync = card()
@@ -1085,19 +1085,20 @@ class MainActivity : AppCompatActivity() {
         sync.addView(label("AUTOMATIC FEED UPDATES", 13, TEAL, true))
         sync.addView(label("Background refresh interval: every $intervalHours hours. Android may delay scheduled work because of battery and network conditions.", 12, MUTED))
         secondary(sync, "Change update frequency") { chooseIocRefreshFrequency() }
-        val update = primary(sync, "Update feeds now") { requestIocRefresh() }
-        update.isEnabled = configured
+        primary(sync, "Update threat intelligence") { requestIocRefresh() }
         content.addView(sync, params(0, 10))
 
         content.addView(section("FEED STATUS"))
         if (statuses.isEmpty()) {
-            content.addView(info("No feed updates yet", if (configured) "Configure the key and run an update to populate the local IOC database." else "Configure your free abuse.ch Auth-Key to enable automatic IOC downloads.", MUTED))
+            content.addView(info("Threat feeds have not been downloaded yet", if (configured) "Configure the key and run an update to populate the local IOC database." else "Connect to the internet and tap Update threat intelligence. No account or API key is required for the built-in community feeds.", MUTED))
         } else {
             statuses.forEach { status ->
                 val item = card()
                 val title = when (status.feedId) {
-                    "threatfox" -> "ThreatFox · abuse.ch"
-                    "urlhaus" -> "URLhaus · abuse.ch / Spamhaus"
+                    "threatfox" -> "ThreatFox · optional abuse.ch"
+                    "urlhaus" -> "URLhaus · optional abuse.ch"
+                    "feodo-tracker" -> "Feodo Tracker · botnet C2 addresses"
+                    "spamhaus-drop" -> "Spamhaus DROP · malicious network ranges"
                     else -> status.feedId
                 }
                 item.addView(label(title, 14, WHITE, true))
@@ -1109,6 +1110,12 @@ class MainActivity : AppCompatActivity() {
 
         content.addView(section("COMMUNITY SOURCE CREDITS"))
         val credits = card()
+        credits.addView(label("Feodo Tracker", 15, WHITE, true))
+        credits.addView(label("Recommended botnet command-and-control IP blocklist. Downloaded directly without an API key.", 12, MUTED))
+        secondary(credits, "Feodo Tracker feed and terms") { openExternal("https://feodotracker.abuse.ch/blocklist/") }
+        credits.addView(label("Spamhaus DROP", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+        credits.addView(label("High-confidence malicious IPv4/IPv6 network ranges. Requires attribution to The Spamhaus Project; automated downloads are limited to once per day.", 12, MUTED))
+        secondary(credits, "Spamhaus DROP data and terms") { openExternal("https://www.spamhaus.org/blocklists/do-not-route-or-peer/") }
         credits.addView(label("ThreatFox", 15, WHITE, true))
         credits.addView(label("Threat intelligence and malware command-and-control indicators. Operated by abuse.ch.", 12, MUTED))
         secondary(credits, "ThreatFox website and API documentation") { openExternal("https://threatfox.abuse.ch/api/") }
@@ -1127,15 +1134,15 @@ class MainActivity : AppCompatActivity() {
         content.addView(label("CSV import remains available for researchers, but it is not required for normal feed operation.", 11, MUTED))
 
         content.addView(section("INTERNET USE & PRIVACY"))
-        note("An internet connection is required only to download or update supported IOC feeds. Application intelligence, privacy assessment, network monitoring, matching against already downloaded indicators and network protection run locally.")
+        note("An internet connection is required only to download or update supported threat feeds. Application intelligence, privacy assessment, network monitoring, matching against already downloaded indicators and network protection run locally.")
         note("Feed providers may receive standard connection metadata such as your public IP address, request time and client information exposed by the connection. The exact metadata depends on the network and HTTP client behaviour.")
         note("Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, IOC matches or device activity to Aegiscope or feed-provider servers.")
         note("Aegiscope has no remote VPN server and does not use analytics, advertising trackers or telemetry.")
         content.addView(section("DATA AND USAGE NOTES"))
-        note("Only supported exact-match domain, IPv4 and IPv6 indicators are imported. URL paths, hashes and IP:port combinations are not matched by the current network monitor.")
-        note("ThreatFox API requests retrieve its rolling seven-day IOC window; locally merged indicators retain their source expiry window.")
+        note("Network matching supports exact domains and IP addresses, plus IPv4/IPv6 ranges from Spamhaus DROP. URL paths, file hashes and IP:port combinations are not matched by the current network monitor.")
+        note("Feodo Tracker recommended C2 IP indicators and Spamhaus DROP network ranges are updated directly from their providers. Spamhaus DROP is refreshed no more than once per day.")
         note("URLhaus domain/IP matches are derived from currently online malware-distribution URLs in its recent export.")
-        note("Community API access is free under provider fair-use terms. Commercial or for-profit use may require an enhanced subscription; review provider terms before distribution.")
+        note("Feodo Tracker and Spamhaus DROP are direct community feeds with provider-specific usage and attribution terms. Optional ThreatFox/URLhaus API access may have separate fair-use and commercial terms.")
         note("A match is a threat-intelligence correlation, not proof that an application or device is compromised.")
     }
 
