@@ -4,7 +4,7 @@ enum class AiStatus(val title: String) {
     IDENTIFIED("Known AI package"),
     PROBABLE("Probable AI"),
     ML_COMPONENTS("AI/ML components detected"),
-    UNKNOWN("AI functionality unknown")
+    UNKNOWN("Not identified")
 }
 
 enum class ExposureLevel(val title: String) {
