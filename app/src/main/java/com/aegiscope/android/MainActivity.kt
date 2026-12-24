@@ -141,6 +141,11 @@ class MainActivity : AppCompatActivity() {
         render()
         Thread({
             IocFeedRefreshScheduler.schedule(applicationContext)
+            val feedPrefs = getSharedPreferences("aegiscope_ioc_settings", MODE_PRIVATE)
+            if (!feedPrefs.getBoolean("initial_feed_sync_queued", false)) {
+                IocFeedRefreshScheduler.refreshNow(applicationContext)
+                feedPrefs.edit().putBoolean("initial_feed_sync_queued", true).commit()
+            }
             val scannedApps = scanner.scanInstalledApps()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
