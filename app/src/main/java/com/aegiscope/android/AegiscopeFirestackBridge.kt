@@ -225,9 +225,13 @@ class AegiscopeFirestackBridge(
         )
         NetworkEventStore.add(event)
         matchDomain(domain, event)
+        // Use Android's system resolver through Firestack's System transport.
+        // GoOS is a distinct resolver backend and is not the Android system-DNS
+        // transport selected by the reference Firestack integration.
         return DNSOpts().apply {
             this.uid = uid
-            this.tidcsv = Backend.Goos
+            this.tidcsv = Backend.System
+            this.noblock = true
         }
     }
 
