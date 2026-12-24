@@ -1,10 +1,10 @@
 <resources>
     <style name="Theme.Aegiscope" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#16B8B0</item>
-        <item name="colorPrimaryVariant">#087F83</item>
-        <item name="colorSecondary">#58D8D0</item>
-        <item name="android:statusBarColor">#0B1420</item>
-        <item name="android:navigationBarColor">#101820</item>
+        <item name="colorPrimary">#00C8B4</item>
+        <item name="colorPrimaryVariant">#007F78</item>
+        <item name="colorSecondary">#00E5FF</item>
+        <item name="android:statusBarColor">#0B1220</item>
+        <item name="android:navigationBarColor">#0B1220</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowBackground">#101820</item>
         <item name="android:fontFamily">sans</item>

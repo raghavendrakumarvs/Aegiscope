@@ -33,6 +33,8 @@ class OfflineVpnService : VpnService() {
         const val KEY_ERROR = "last_error"
         private const val CHANNEL_ID = "aegiscope_firewall"
         private const val NOTIFICATION_ID = 4101
+        private const val FIRESTACK_STOP_TIMEOUT_MS = 10_000L
+        private const val VPN_NETWORK_RELEASE_TIMEOUT_MS = 8_000L
         private const val IPV4_TUN_ADDRESS = "10.111.222.1"
         private const val IPV4_TUN_DNS = "10.111.222.3"
         private const val IPV6_TUN_ADDRESS = "fd66:f83a:c650::1"
@@ -303,49 +305,77 @@ class OfflineVpnService : VpnService() {
     @Synchronized
     private fun stopFirewall(): Boolean {
         running.set(false)
-        val previousMode = getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getString(KEY_MODE, "OFF").orEmpty()
-        val previousPackages = getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getStringSet(KEY_ACTIVE_PACKAGES, emptySet()).orEmpty().toSet()
-        val tunnel = firestackTunnel
-        val descriptor = vpnInterface
+        val state = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val previousMode = state.getString(KEY_MODE, "OFF").orEmpty()
+        val previousPackages = state.getStringSet(KEY_ACTIVE_PACKAGES, emptySet()).orEmpty().toSet()
         var failure: String? = null
 
-        try {
-            tunnel?.disconnect()
-            firestackTunnel = null
-        } catch (error: Exception) {
-            failure = "Firestack tunnel shutdown failed: ${error.javaClass.simpleName}"
+        // Firestack duplicates the TUN descriptor internally. Disconnect() cancels its
+        // tunnel context, but its endpoint waiter may take several seconds to observe
+        // cancellation and destroy the userspace stack. Keep both descriptors alive
+        // until Firestack reports that the tunnel is actually disconnected.
+        val tunnel = firestackTunnel
+        if (tunnel != null) {
+            try {
+                tunnel.disconnect()
+                val deadline = SystemClock.elapsedRealtime() + FIRESTACK_STOP_TIMEOUT_MS
+                while (tunnel.isConnected && SystemClock.elapsedRealtime() < deadline) {
+                    SystemClock.sleep(100)
+                }
+                if (tunnel.isConnected) {
+                    failure = "Firestack has not finished releasing its TUN endpoint. The VPN interface is being kept open; retry Stop."
+                } else {
+                    firestackTunnel = null
+                }
+            } catch (error: Exception) {
+                failure = "Firestack tunnel shutdown failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+            }
         }
 
-        try {
-            descriptor?.close()
-            vpnInterface = null
-        } catch (error: Exception) {
-            val closeError = "Android VPN interface close failed: ${error.javaClass.simpleName}"
-            failure = listOfNotNull(failure, closeError).joinToString("; ")
+        // Do not close Android's original descriptor while Firestack still owns its
+        // duplicate. Closing only after the tunnel is down prevents a half-torn-down VPN.
+        if (firestackTunnel == null) {
+            val descriptor = vpnInterface
+            if (descriptor != null) {
+                try {
+                    descriptor.close()
+                    vpnInterface = null
+                } catch (error: Exception) {
+                    failure = listOfNotNull(
+                        failure,
+                        "Android VPN interface close failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                    ).joinToString("; ")
+                }
+            }
         }
 
-        firestackBridge = null
+        if (firestackTunnel == null && vpnInterface == null) firestackBridge = null
+
         packetThread?.interrupt()
         packetThread?.let { thread ->
             if (thread !== Thread.currentThread()) {
-                try { thread.join(1_000) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                try {
+                    thread.join(1_000)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
             }
         }
         if (packetThread?.isAlive == false) packetThread = null
 
-        val resourcesClosed = firestackTunnel == null && vpnInterface == null
+        val resourcesClosed = firestackTunnel == null && vpnInterface == null &&
+            (packetThread == null || !packetThread!!.isAlive)
+
         if (resourcesClosed && failure == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            var attempts = 0
-            while (hasOwnedVpnNetwork() && attempts < 20) {
+            val deadline = SystemClock.elapsedRealtime() + VPN_NETWORK_RELEASE_TIMEOUT_MS
+            while (hasOwnedVpnNetwork() && SystemClock.elapsedRealtime() < deadline) {
                 SystemClock.sleep(100)
-                attempts++
             }
             if (hasOwnedVpnNetwork()) {
-                failure = "Android still reports Aegiscope's VPN network as active after tunnel and descriptor closure."
+                failure = "Android has not yet confirmed release of Aegiscope's VPN network. Retry Stop to verify cleanup."
             }
         }
+
         if (resourcesClosed && failure == null) {
             saveState(false, emptySet(), "", false, "OFF")
             return true

@@ -1422,7 +1422,7 @@ class MainActivity : AppCompatActivity() {
             toast("Network protection stopped. Local VPN resources have been closed.")
             return
         }
-        if (attempt >= 12) {
+        if (attempt >= 40) {
             render()
             toast("Stop is not confirmed yet. Check the network protection status before using monitored apps.")
             return
