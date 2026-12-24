@@ -21,11 +21,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "com.aegiscope.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.0.10"
+        versionCode = 21
+        versionName = "2.0.11"
     }
 
     signingConfigs {
@@ -73,4 +74,8 @@ dependencies {
     // Pinned userspace TUN forwarding and connection-monitor engine (MPL-2.0).
     implementation("com.celzero:firestack:d56e399fd5@aar")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
