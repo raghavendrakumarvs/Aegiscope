@@ -698,6 +698,28 @@ class MainActivity : AppCompatActivity() {
                         item.addView(label("Recent destinations: " + recent.joinToString(" · "), 10, MUTED))
                     }
                 }
+                item.setOnClickListener {
+                    val details = if (appEvents.isEmpty()) {
+                        "No events have been attributed to this app in the current session. Attribution may be unavailable for some traffic."
+                    } else {
+                        appEvents.asReversed().take(30).joinToString("\\n\\n") { event ->
+                            val destination = event.indicatorValue ?: event.dnsName
+                                ?: event.destinationIp ?: event.answerIps.joinToString().ifBlank {
+                                    "Destination unavailable"
+                                }
+                            android.text.format.DateFormat.format(
+                                "HH:mm:ss", java.util.Date(event.timestampEpochMillis)
+                            ).toString() + " · " + event.type.name.replace('_', ' ') +
+                                "\\n" + destination + "\\n" + event.evidence +
+                                "\\nAttribution: " + event.attributionConfidence.name.replace('_', ' ')
+                        }
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle(app.appName + " · Network activity")
+                        .setMessage(details)
+                        .setPositiveButton("Close", null)
+                        .show()
+                }
                 content.addView(item, params(0, 8))
             }
         }
