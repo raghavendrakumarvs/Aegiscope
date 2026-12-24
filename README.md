@@ -103,3 +103,11 @@ The 2.0 proof of concept includes Firestack, pinned to `com.celzero:firestack:d5
 
 ## Licence
 No open-source licence has been selected for Aegiscope itself. The Firestack component remains separately governed by MPL-2.0.
+
+
+## 2.0.8 development changes
+- Adds local-only Monitor forwarding diagnostics export from Settings. The report records VPN lifecycle and socket/network binding outcomes without recording packet contents, DNS names, destination addresses or application names.
+- Improves upstream socket handling: a successfully protected socket can continue using Android's default underlying network if explicit network binding fails.
+- Stops Monitor automatically when both socket protection and explicit upstream binding fail, then attempts to release the VPN to restore normal connectivity.
+- Declares the selected physical underlay to Android's VPN service and records Monitor startup and shutdown outcomes.
+- This build remains subject to physical-device validation; CI success does not establish that all device/network combinations forward traffic correctly.
