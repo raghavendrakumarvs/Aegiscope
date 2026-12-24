@@ -84,7 +84,6 @@ class MainActivity : AppCompatActivity() {
         monitored.addAll(prefs.getStringSet("monitored_packages", emptySet()).orEmpty())
         apps = emptyList()
         appsLoading = true
-        IocFeedRefreshScheduler.schedule(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
@@ -141,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         }
         render()
         Thread({
+            IocFeedRefreshScheduler.schedule(applicationContext)
             val scannedApps = scanner.scanInstalledApps()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -197,7 +197,10 @@ class MainActivity : AppCompatActivity() {
         val hero = card()
         hero.addView(label("DEVICE OVERVIEW", 12, TEAL, true))
         hero.addView(label(apps.size.toString(), 43, WHITE, true))
-        hero.addView(label("Applications discovered on this device", 13, MUTED))
+        hero.addView(label(
+            if (appsLoading) "Scanning installed applications…" else "Applications discovered on this device",
+            13, MUTED
+        ))
         val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metric(metrics, "Known AI", known)
         metric(metrics, "Probable AI", probable)
@@ -508,6 +511,19 @@ class MainActivity : AppCompatActivity() {
         status.addView(label(if (on) "Active · $mode" else "Inactive", 20, if (on) TEAL else AMBER, true))
         status.addView(label(statusText, 13, MUTED))
         content.addView(status, params(8, 10))
+        actionPair(
+            content,
+            if (on && mode == "FIREWALL") "Apply block rules" else "Start protection",
+            blocked.isNotEmpty(),
+            { prepareFirewall() },
+            when {
+                on && mode == "MONITOR" -> "Stop monitoring"
+                on && emergencyOn -> "Stop block-all"
+                else -> "Stop protection"
+            },
+            on,
+            { stopFirewall() }
+        )
 
         val emergency = card()
         emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
@@ -550,19 +566,6 @@ class MainActivity : AppCompatActivity() {
             render()
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         content.addView(bulk, params(7, 2))
-        actionPair(
-            content,
-            if (on && mode == "FIREWALL") "Apply block rules" else "Start protection",
-            blocked.isNotEmpty(),
-            { prepareFirewall() },
-            when {
-                on && mode == "MONITOR" -> "Stop monitoring"
-                on && emergencyOn -> "Stop block-all"
-                else -> "Stop protection"
-            },
-            on,
-            { stopFirewall() }
-        )
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
         content.addView(list, params(10, 0))
         fillProtectionRows(list)
