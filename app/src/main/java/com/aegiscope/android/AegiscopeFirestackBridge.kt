@@ -133,9 +133,9 @@ class AegiscopeFirestackBridge(
         }
     }
 
-    override fun onPrequery(origin: String, fid: String, uid: String, domain: String, qtyp: Int): DomainOpts? = null
+    override fun onPrequery(origin: String, fid: String, uid: String, domain: String, qtyp: Long): DomainOpts? = null
 
-    override fun onQuery(origin: String, fid: String, uid: String, domain: String, qtyp: Int): DNSOpts {
+    override fun onQuery(origin: String, fid: String, uid: String, domain: String, qtyp: Long): DNSOpts {
         val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
         val packages = packagesForUid(uidValue)
         val event = NetworkObservationEvent(
@@ -147,7 +147,7 @@ class AegiscopeFirestackBridge(
             attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
             protocol = "DNS",
             dnsName = domain,
-            dnsRecordType = qtyp,
+            dnsRecordType = qtyp.toInt(),
             evidence = "Firestack DNS query callback; origin=$origin, flow=$fid."
         )
         NetworkEventStore.add(event)
@@ -190,7 +190,7 @@ class AegiscopeFirestackBridge(
         this.block = true
     }
 
-    override fun onSvcComplete(summary: ServerSummary?) {}
+    override fun onSvcComplete(summary: ServerSummary) {}
     override fun onProxiesStopped() {}
     override fun onProxyAdded(id: String?, handle: String) {}
     override fun onProxyRemoved(id: String?, handle: String) {}
