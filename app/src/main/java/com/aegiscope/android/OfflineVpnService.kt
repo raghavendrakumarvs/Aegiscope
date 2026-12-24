@@ -60,11 +60,21 @@ class OfflineVpnService : VpnService() {
             }
             ACTION_STOP -> {
                 MonitorDiagnostics.record(this, "service_action=stop_received")
-                if (stopFirewall()) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
-                } else {
-                    updateNotification("STOP FAILED — VPN resources are still being released. Open Aegiscope and retry.")
+                // Firestack may need several seconds to cancel its context and tear
+                // down the lower-level netstack. Never block the service main thread.
+                Thread({
+                    val stopped = stopFirewall()
+                    Handler(Looper.getMainLooper()).post {
+                        if (stopped) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf(startId)
+                        } else {
+                            updateNotification("STOP INCOMPLETE — VPN resources are still being released. Open Aegiscope and retry.")
+                        }
+                    }
+                }, "Aegiscope-VpnStop").apply {
+                    isDaemon = true
+                    start()
                 }
             }
             else -> stopSelf(startId)
