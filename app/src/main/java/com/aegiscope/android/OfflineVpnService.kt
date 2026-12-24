@@ -366,11 +366,19 @@ class OfflineVpnService : VpnService() {
                     timeoutMs = FIRESTACK_STOP_TIMEOUT_MS
                 )
                 if (stackStopped) {
-                    // Drain any callback already running, then reject all callbacks
-                    // from this session before releasing the Android-owned TUN fd.
+                    // Firestack duplicates the TUN fd. Disconnect destroys its netstack,
+                    // but the pinned Firestack implementation leaves endpoint disposal to
+                    // Unlink(). Close that owned duplicate before releasing Android's fd.
                     firestackBridge?.deactivate()
-                    firestackTunnel = null
                     MonitorDiagnostics.record(this, "vpn_stop=firestack_stack_disabled")
+                    try {
+                        tunnel.unlink()
+                        firestackTunnel = null
+                        MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlinked")
+                    } catch (error: Exception) {
+                        failure = "Firestack TUN unlink failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                        MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlink_failed type=${error.javaClass.simpleName}")
+                    }
                 } else {
                     failure = "Firestack network stack did not stop within ${FIRESTACK_STOP_TIMEOUT_MS} ms."
                     MonitorDiagnostics.record(this, "vpn_stop=firestack_stack_shutdown_timeout")
