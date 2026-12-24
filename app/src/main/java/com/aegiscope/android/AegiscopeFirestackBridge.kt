@@ -18,6 +18,7 @@ import com.celzero.firestack.intra.Mark
 import com.celzero.firestack.intra.PreMark
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Firestack callback bridge for selected-app monitoring.
@@ -34,7 +35,19 @@ class AegiscopeFirestackBridge(
     private val activeFlows = ConcurrentHashMap<String, NetworkObservationEvent>()
     private val packageCache = ConcurrentHashMap<Int, List<String>>()
     private val forwardingErrorReported = AtomicBoolean(false)
+    private val bind4Count = AtomicLong()
+    private val bind6Count = AtomicLong()
+    private val protectCount = AtomicLong()
+    private val flowCount = AtomicLong()
+    private val inflowCount = AtomicLong()
+    private val dnsQueryCount = AtomicLong()
+    private val dnsResponseCount = AtomicLong()
     @Volatile private var callbacksActive = true
+
+    fun callbackSummary(): String =
+        "bind4=${bind4Count.get()} bind6=${bind6Count.get()} protect=${protectCount.get()} " +
+            "flow=${flowCount.get()} inflow=${inflowCount.get()} " +
+            "dns_query=${dnsQueryCount.get()} dns_response=${dnsResponseCount.get()}"
 
     /**
      * Called only after Firestack reports that its underlying netstack is disabled.
@@ -48,17 +61,24 @@ class AegiscopeFirestackBridge(
 
     @Synchronized
     override fun bind4(who: String, addrPort: String, fid: Long) {
-        if (callbacksActive) bindToActiveNetwork(fid)
+        if (callbacksActive) {
+            bind4Count.incrementAndGet()
+            bindToActiveNetwork(fid)
+        }
     }
 
     @Synchronized
     override fun bind6(who: String, addrPort: String, fid: Long) {
-        if (callbacksActive) bindToActiveNetwork(fid)
+        if (callbacksActive) {
+            bind6Count.incrementAndGet()
+            bindToActiveNetwork(fid)
+        }
     }
 
     @Synchronized
     override fun protect(who: String?, fd: Long) {
         if (!callbacksActive) return
+        protectCount.incrementAndGet()
         try {
             val protected = vpnService.protect(fd.toInt())
             MonitorDiagnostics.record(vpnService, if (protected) "socket_protect=success" else "socket_protect=failed")
@@ -152,6 +172,7 @@ class AegiscopeFirestackBridge(
             this.cid = cid
             this.uid = uid.toString()
         }
+        flowCount.incrementAndGet()
         val endpoint = parseEndpoint(dst)
         val uidValue = uid.takeIf { it >= 0 }
         val packages = if (uidValue != null) packagesForUid(uidValue) else selectedPackages.sorted()
@@ -205,10 +226,13 @@ class AegiscopeFirestackBridge(
     @Synchronized
     override fun inflow(protocol: Int, recvdUid: Int, cid: String, src: String?, dst: String?): Mark =
         if (!callbacksActive) Mark().apply { pidcsv = Backend.Exit; this.cid = cid; this.uid = recvdUid.toString() }
-        else Mark().apply {
-            pidcsv = Backend.Exit
-            this.cid = cid
-            this.uid = recvdUid.toString()
+        else {
+            inflowCount.incrementAndGet()
+            Mark().apply {
+                pidcsv = Backend.Exit
+                this.cid = cid
+                this.uid = recvdUid.toString()
+            }
         }
 
     @Synchronized
@@ -241,6 +265,7 @@ class AegiscopeFirestackBridge(
             tidcsv = Backend.System
             noblock = true
         }
+        dnsQueryCount.incrementAndGet()
         val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
@@ -282,6 +307,7 @@ class AegiscopeFirestackBridge(
     @Synchronized
     override fun onResponse(summary: DNSSummary?) {
         if (!callbacksActive || summary == null) return
+        dnsResponseCount.incrementAndGet()
         val uidValue = summary.uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[summary.fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
