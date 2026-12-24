@@ -1273,10 +1273,10 @@ class MainActivity : AppCompatActivity() {
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
         note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
-        note("Threat intelligence is downloaded from ThreatFox and URLhaus community feeds into a local IOC database. A personal abuse.ch Auth-Key is required; background refresh is scheduled every six hours when Android permits. Feed requests expose ordinary connection metadata to the providers, but do not include monitored traffic or device intelligence.")
-        note("ThreatFox is operated by abuse.ch. URLhaus is operated by abuse.ch in partnership with Spamhaus. Aegiscope acknowledges these community contributions; see Intelligence > Threat Intelligence & IOC Feeds for source links and terms.")
+        note("Threat intelligence is downloaded directly from the Feodo Tracker and Spamhaus DROP community feeds without requiring an account or API key. Optional ThreatFox and URLhaus sources can be enabled with a personal abuse.ch key. Feed updates are stored locally; background refresh is scheduled every six hours when Android permits.")
+        note("Feodo Tracker is provided by abuse.ch under its CC0 terms. Spamhaus DROP is free to use with required attribution and a maximum daily download frequency. See Threat Protection for source links and attribution.")
         note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
-        note("ThreatFox and URLhaus community API use is subject to provider fair-use and commercial-use terms. Feed credentials belong to the user and are encrypted using Android Keystore.")
+        note("Optional ThreatFox and URLhaus access is subject to abuse.ch authentication, fair-use and commercial-use terms. Any personal provider key is encrypted using Android Keystore.")
     }
 
     private fun settingCard(symbol: String, title: String, description: String, click: () -> Unit) {
@@ -1402,7 +1402,8 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val servicePrefs = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
         if (!servicePrefs.getBoolean(OfflineVpnService.KEY_ACTIVE, false) &&
-            servicePrefs.getString(OfflineVpnService.KEY_MODE, "OFF") == "OFF") {
+            servicePrefs.getString(OfflineVpnService.KEY_MODE, "OFF") == "OFF" &&
+            servicePrefs.getString(OfflineVpnService.KEY_ERROR, "").isNullOrBlank()) {
             render()
             toast("Network protection stopped. VPN interface released.")
             return
