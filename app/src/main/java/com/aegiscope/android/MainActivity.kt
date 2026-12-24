@@ -1065,9 +1065,12 @@ class MainActivity : AppCompatActivity() {
         content.addView(header)
         content.addView(label("COMMUNITY THREAT FEEDS", 22, WHITE, true), params(12, 0))
         content.addView(label("Internet access is used to download and update threat-intelligence feeds. Feed providers may receive standard connection metadata, including your public IP address, request time and client information exposed by the connection. Aegiscope does not upload monitored traffic or device intelligence.", 13, MUTED))
-        val (count, statuses) = runCatching {
-            IocDatabase(this).use { db -> db.loadActiveIndicators().size to db.feedStatuses() }
-        }.getOrElse { 0 to emptyList() }
+        val (count, statuses, feedCounts) = runCatching {
+            IocDatabase(this).use { db ->
+                val counts = db.indicatorCountsByFeed()
+                Triple(counts.values.sum(), db.feedStatuses(), counts)
+            }
+        }.getOrElse { Triple(0, emptyList(), emptyMap()) }
         val summary = card()
         summary.addView(label(count.toString(), 32, WHITE, true))
         summary.addView(label("ACTIVE LOCAL INDICATORS", 11, TEAL, true))
@@ -1110,7 +1113,12 @@ class MainActivity : AppCompatActivity() {
                     else -> status.feedId
                 }
                 item.addView(label(title, 14, WHITE, true))
-                item.addView(label(status.status + " · Last success: " + (status.lastSuccessEpochSeconds?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it * 1000)) } ?: "Never"), 11, if (status.status == "SUCCESS") TEAL else AMBER))
+                item.addView(label(
+                    "${feedCounts[status.feedId] ?: 0} indicators · " + status.status + " · Last success: " +
+                        (status.lastSuccessEpochSeconds?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it * 1000)) } ?: "Never"),
+                    11,
+                    if (status.status == "SUCCESS") TEAL else AMBER
+                ))
                 if (!status.error.isNullOrBlank()) item.addView(label(status.error, 11, MUTED))
                 content.addView(item, params(5, 0))
             }
