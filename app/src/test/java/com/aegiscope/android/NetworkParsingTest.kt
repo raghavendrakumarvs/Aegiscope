@@ -114,6 +114,12 @@ class NetworkParsingTest {
                 "login-example.test",
                 category = "cert-pl-warning-list",
                 source = "CERT Polska / NASK Warning List"
+            ),
+            ThreatIndicator(
+                IndicatorType.DOMAIN,
+                "login-example.test",
+                category = "malware-c2",
+                source = "ThreatFox"
             )
         ))
         assertNotNull(matcher.matchDomain("login-example.test"))
