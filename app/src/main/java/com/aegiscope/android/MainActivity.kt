@@ -36,18 +36,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageScroll: ScrollView
     private lateinit var apps: List<AppInfo>
     private val blocked = linkedSetOf<String>()
+    private val monitored = linkedSetOf<String>()
     private val iconCache = HashMap<String, Drawable>()
     private var tab = "Home"
     private var query = ""
     private var filter = "All"
     private var protectQuery = ""
     private var protectFilter = "All apps"
+    private var monitorQuery = ""
+    private var monitorFilter = "All apps"
     private var emergencyModeRequested = false
+    private var monitorModeRequested = false
     private val prefs by lazy { getSharedPreferences("aegiscope_settings", MODE_PRIVATE) }
 
+    private val iocCsvPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importIocCsv(uri)
+    }
+
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) startFirewall(emergencyModeRequested)
-        else toast("VPN permission was not granted.")
+        if (it.resultCode == Activity.RESULT_OK) {
+            if (monitorModeRequested) startMonitor() else startFirewall(emergencyModeRequested)
+        } else {
+            monitorModeRequested = false
+            toast("VPN permission was not granted.")
+        }
         render()
     }
 
@@ -66,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         }
         scanner = AppScanner(this)
         blocked.addAll(prefs.getStringSet("blocked_packages", emptySet()).orEmpty())
+        monitored.addAll(prefs.getStringSet("monitored_packages", emptySet()).orEmpty())
         apps = scanner.scanInstalledApps()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -169,9 +182,22 @@ class MainActivity : AppCompatActivity() {
         content.addView(hero, params(14, 16))
         content.addView(section("NETWORK PROTECTION"))
         val on = active()
+        val mode = prefs.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
         val status = card()
-        status.addView(label(if (on) "●  Network blocking active" else "○  VPN protection inactive", 18, if (on) TEAL else AMBER, true))
-        status.addView(label(if (on) "Aegiscope is blocking network traffic for selected applications." else "Select the applications you want to restrict in Network protection. Other apps are not selected for blocking.", 13, MUTED))
+        status.addView(label(
+            when (mode) {
+                "MONITOR" -> "●  App network monitoring active"
+                "FIREWALL" -> "●  Network blocking active"
+                else -> "○  VPN protection inactive"
+            }, 18, if (on) TEAL else AMBER, true
+        ))
+        status.addView(label(
+            when (mode) {
+                "MONITOR" -> "Aegiscope is forwarding selected-app traffic and recording visible connection and DNS metadata."
+                "FIREWALL" -> "Aegiscope is blocking network traffic for selected applications."
+                else -> "Select apps to monitor or restrict in Network protection."
+            }, 13, MUTED
+        ))
         secondary(status, "Open network protection") { tab = "Protect"; render() }
         content.addView(status)
         content.addView(section("ABOUT THE ASSESSMENT"))
@@ -398,23 +424,56 @@ class MainActivity : AppCompatActivity() {
 
     private fun protect() {
         content.addView(label("NETWORK PROTECTION", 22, WHITE, true))
+        val prefsNow = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
         val on = active()
-        val emergencyOn = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getBoolean(OfflineVpnService.KEY_EMERGENCY, false)
+        val mode = prefsNow.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
+        val emergencyOn = prefsNow.getBoolean(OfflineVpnService.KEY_EMERGENCY, false)
         val status = card()
-        status.addView(label(if (emergencyOn) "◈  EMERGENCY BLOCK-ALL" else "◈  SELECTIVE NETWORK BLOCKING", 12, if (emergencyOn) AMBER else TEAL, true))
-        status.addView(label(if (!on) "VPN protection is inactive" else if (emergencyOn) "Emergency mode is active" else "Selective protection is active", 20, if (on) TEAL else AMBER, true))
-        status.addView(label(if (emergencyOn) "All application network traffic is being routed into the local tunnel and discarded. Stop protection below to restore connectivity." else "Block network access for selected applications using a local VPN. Other apps can continue using the internet normally.", 13, MUTED))
+        val statusTitle = when (mode) {
+            "MONITOR" -> "◉  APP NETWORK MONITOR ACTIVE"
+            "FIREWALL" -> if (emergencyOn) "◈  EMERGENCY BLOCK-ALL" else "◈  SELECTIVE NETWORK BLOCKING"
+            else -> "○  NETWORK PROTECTION INACTIVE"
+        }
+        val statusText = when (mode) {
+            "MONITOR" -> "Selected apps are being forwarded through the local monitor. Connection metadata and visible DNS activity are recorded on this device."
+            "FIREWALL" -> if (emergencyOn) "Emergency mode is active; routed application packets are discarded."
+                else "Selected applications are blocked from network access. Other apps are not selected for blocking."
+            else -> "Start monitoring or selectively block network access for chosen applications."
+        }
+        status.addView(label(statusTitle, 12, if (mode == "MONITOR") TEAL else if (emergencyOn) AMBER else MUTED, true))
+        status.addView(label(if (on) "Active · $mode" else "Inactive", 20, if (on) TEAL else AMBER, true))
+        status.addView(label(statusText, 13, MUTED))
         content.addView(status, params(8, 10))
-        content.addView(info("Important", "Selective mode blocks only selected apps. Emergency mode routes all other device applications into the local tunnel and drops their traffic. Neither mode prevents local data access.", AMBER), params(0, 14))
+
+        val iocSummary = runCatching {
+            IocDatabase(this).use { database ->
+                val count = database.loadActiveIndicators().size
+                val feeds = database.feedStatuses()
+                "$count active indicators · ${feeds.size} local feed(s)"
+            }
+        }.getOrDefault("Local IOC database unavailable")
+        content.addView(info("LOCAL IOC INTELLIGENCE", iocSummary, TEAL), params(0, 10))
+        secondary(content, "Import / replace local CSV indicator feed") {
+            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+        }
+        content.addView(label("CSV format: type,value,category,severity,confidence,source,expires_at_epoch. Required columns: type and value. Supported types: domain, ipv4, ipv6, ip.", 11, MUTED).apply { setPadding(0, dp(6), 0, dp(12)) })
+
+        content.addView(info(
+            "Visibility limits",
+            "Monitoring records destination IP/port and DNS queries visible to the VPN engine. DNS over HTTPS, DNS over TLS and DNS over QUIC hide query names; encrypted payloads are not decrypted. No TLS interception is performed.",
+            AMBER
+        ), params(0, 14))
+
         val emergency = card()
         emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
         emergency.addView(label("Block network access for all applications", 15, WHITE, true))
         emergency.addView(label("This can interrupt internet access across the device, including messaging, browsing and background services. Aegiscope itself remains available to stop protection.", 12, MUTED))
         secondary(emergency, "Activate emergency block-all") { confirmEmergencyMode() }
         content.addView(emergency, params(0, 14))
+
         content.addView(row(label("SELECT APPS TO BLOCK", 12, TEAL, true),
             label(blocked.size.toString() + " selected", 12, MUTED, true)))
-        content.addView(label("Choose the apps whose network connectivity you want Aegiscope to restrict.", 12, MUTED))
+        content.addView(label("Block network access for selected applications.", 12, MUTED))
         val search = EditText(this).apply {
             hint = "Find an app to block"; setSingleLine(true); textSize = 13f
             setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -449,16 +508,123 @@ class MainActivity : AppCompatActivity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
         content.addView(list, params(10, 0))
         fillProtectionRows(list)
-        val mode = card()
-        mode.addView(label("BLOCKING MODE", 12, TEAL, true))
-        mode.addView(label("Selected applications only", 15, WHITE, true))
-        mode.addView(label("Only the applications selected above are routed into the local VPN tunnel. Other applications are not added to the tunnel.", 12, MUTED))
-        content.addView(mode, params(12, 10))
-        val start = primary(content, if (on) "Apply selected app rules" else "Start network blocking") { prepareFirewall() }
-        start.isEnabled = blocked.isNotEmpty()
-        secondary(content, "Stop network blocking") { stopFirewall() }
-        val error = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
-        if (error.isNotBlank()) content.addView(info("Firewall message", error, AMBER), params(8, 0))
+        val modeCard = card()
+        modeCard.addView(label("BLOCKING MODE", 12, TEAL, true))
+        modeCard.addView(label("Selected applications only", 15, WHITE, true))
+        modeCard.addView(label("Only the applications selected above are routed into the local drop-only firewall. Other applications are not added to the tunnel.", 12, MUTED))
+        content.addView(modeCard, params(12, 10))
+        val startBlock = primary(content, if (mode == "FIREWALL") "Apply selected app block rules" else "Start network blocking") { prepareFirewall() }
+        startBlock.isEnabled = blocked.isNotEmpty()
+
+        content.addView(section("APP NETWORK MONITORING"))
+        content.addView(label("Choose apps whose network connections and visible DNS activity should be observed while their traffic continues to work.", 12, MUTED))
+        content.addView(row(label("SELECT APPS TO MONITOR", 12, TEAL, true),
+            label(monitored.size.toString() + " selected", 12, MUTED, true)))
+        val monitorSearch = EditText(this).apply {
+            hint = "Find an app to monitor"; setSingleLine(true); textSize = 13f
+            setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(CARD, 14); setText(monitorQuery)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { monitorQuery = s?.toString().orEmpty(); refreshMonitoringRows() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        content.addView(monitorSearch, params(8, 8))
+        val monitorFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("All apps", "AI apps", "Selected").forEach { f ->
+            val chip = actionText(f) { monitorFilter = f; render() }
+            chip.textSize = 11f
+            chip.background = rounded(if (monitorFilter == f) TEAL_DARK else CARD, 18)
+            monitorFilters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply { marginEnd = dp(5) })
+        }
+        content.addView(monitorFilters)
+        val monitorBulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        monitorBulk.addView(actionText("Select visible") {
+            monitored.addAll(visibleMonitoringApps().map { it.packageName })
+            prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+        monitorBulk.addView(actionText("Clear visible") {
+            monitored.removeAll(visibleMonitoringApps().map { it.packageName }.toSet())
+            prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        content.addView(monitorBulk, params(7, 2))
+        val monitorList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "monitor_rows" }
+        content.addView(monitorList, params(10, 0))
+        fillMonitoringRows(monitorList)
+        val startMonitorButton = primary(content, if (mode == "MONITOR") "Apply monitored app selection" else "Start monitoring selected apps") { prepareMonitor() }
+        startMonitorButton.isEnabled = monitored.isNotEmpty()
+        secondary(content, "Stop network protection / monitoring") { stopFirewall() }
+
+        content.addView(section("RECENT NETWORK EVENTS"))
+        val events = NetworkEventStore.snapshot(30).asReversed()
+        content.addView(label("${events.size} recent events · held in memory for this session", 11, MUTED))
+        if (events.isEmpty()) {
+            content.addView(info("No network events yet", "Start monitoring selected apps to see observed connection and DNS metadata.", MUTED))
+        } else {
+            events.forEach { event ->
+                val appText = event.packageName ?: event.packageNames.joinToString().ifBlank { "Selected app group / UID unknown" }
+                val destination = event.dnsName ?: event.destinationIp ?: "Destination unavailable"
+                val item = card()
+                item.addView(label(event.type.name.replace('_', ' '), 10,
+                    if (event.type == NetworkEventType.IOC_MATCH) AMBER else TEAL, true))
+                item.addView(label(appText, 13, WHITE, true))
+                item.addView(label(destination + (event.destinationPort?.let { ":$it" } ?: ""), 11, MUTED))
+                item.addView(label(event.evidence, 10, MUTED))
+                content.addView(item, params(6, 0))
+            }
+            secondary(content, "Clear recent event history") { NetworkEventStore.clear(); render() }
+        }
+
+        val error = prefsNow.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
+        if (error.isNotBlank()) content.addView(info("Network protection message", error, AMBER), params(8, 0))
+    }
+
+    private fun visibleMonitoringApps(): List<AppInfo> = apps.filter { app ->
+        app.packageName != packageName &&
+        (app.appName.contains(monitorQuery, true) || app.packageName.contains(monitorQuery, true)) &&
+            when (monitorFilter) {
+                "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
+                "Selected" -> app.packageName in monitored
+                else -> true
+            }
+    }
+
+    private fun refreshMonitoringRows() {
+        val list = content.findViewWithTag<LinearLayout>("monitor_rows") ?: return
+        fillMonitoringRows(list)
+    }
+
+    private fun fillMonitoringRows(list: LinearLayout) {
+        list.removeAllViews()
+        val found = visibleMonitoringApps().sortedWith(
+            compareByDescending<AppInfo> { it.packageName in monitored }.thenBy { it.appName.lowercase() }
+        )
+        list.addView(label("${found.size} APPLICATIONS", 10, MUTED, true).apply { setPadding(0, dp(5), 0, dp(6)) })
+        addBatchedRows(list, found, 32, 5) { app ->
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(7), dp(8), dp(7)); background = rounded(CARD, 14)
+            }
+            line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(39), dp(39)).apply { marginEnd = dp(10) })
+            val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            names.addView(label(app.appName, 13, WHITE, true))
+            names.addView(label(app.packageName, 9, MUTED))
+            line.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+            val sw = Switch(this).apply {
+                isChecked = app.packageName in monitored
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) monitored.add(app.packageName) else monitored.remove(app.packageName)
+                    prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+                    render()
+                }
+            }
+            line.addView(sw)
+            line
+        }
+        if (found.isEmpty()) list.addView(info("No applications found", "Change the search text or filter.", MUTED))
     }
 
     /**
@@ -491,6 +657,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
+        app.packageName != packageName &&
         (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
         when (protectFilter) {
             "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
@@ -506,14 +673,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun fillProtectionRows(list: LinearLayout) {
         list.removeAllViews()
-        val found = apps.filter { app ->
-            (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
-            when (protectFilter) {
-                "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
-                "Selected" -> app.packageName in blocked
-                else -> true
-            }
-        }.sortedWith(compareByDescending<AppInfo> { it.packageName in blocked }.thenBy { it.appName.lowercase() })
+        val found = visibleProtectionApps()
+            .sortedWith(compareByDescending<AppInfo> { it.packageName in blocked }.thenBy { it.appName.lowercase() })
         list.addView(label(found.size.toString() + " APPLICATIONS", 10, MUTED, true).apply { setPadding(0, dp(5), 0, dp(6)) })
         addBatchedRows(list, found, 32, 5) { app ->
             val line = LinearLayout(this).apply {
@@ -552,11 +713,33 @@ class MainActivity : AppCompatActivity() {
         settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
             tab = "Protect"; render()
         }
+        settingCard("⌁", "Import local IOC feed", "Load domain and IP indicators from a validated CSV file") {
+            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+        }
+        val iocCount = runCatching { IocDatabase(this).use { it.loadActiveIndicators().size } }.getOrDefault(0)
+        content.addView(label("$iocCount active local indicators · stored only on this device", 11, MUTED).apply { setPadding(0, dp(4), 0, dp(10)) })
         content.addView(section("INFORMATION"))
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
             tab = "About"; render()
         }
         content.addView(label("Your application inventory and assessment are processed locally in this build. No analytics or remote inventory upload.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+    }
+
+    private fun importIocCsv(uri: Uri) {
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalArgumentException("Unable to read the selected file.")
+            require(bytes.size <= 4 * 1024 * 1024) { "CSV file exceeds the 4 MB import limit." }
+            val csv = bytes.toString(Charsets.UTF_8)
+            val parsed = IocCsvImporter.parse(csv, "user-csv-import")
+            val imported = IocDatabase(this).use { database ->
+                database.replaceFeed("user-csv-import", parsed.indicators, "CSV import")
+            }
+            toast("Imported $imported local indicators. They will be matched during the next monitor start.")
+            render()
+        } catch (error: Exception) {
+            toast("IOC import failed: ${error.message ?: "Invalid CSV file"}")
+        }
     }
 
     private fun about() {
@@ -591,12 +774,16 @@ class MainActivity : AppCompatActivity() {
         note("Reviews installed applications and their declared sensitive permissions.")
         note("Separates known AI package matches, probable app-name signals, and AI/ML SDK indicators exposed in app manifest components or metadata.")
         note("Shows special-access indicators and an explainable access-footprint score.")
-        note("Provides selected-app network blocking through Android's local VPN interface.")
+        note("Provides selected-app network blocking and a separate selected-app monitoring mode through Android's local VPN interface.")
+        note("Monitor mode forwards selected-app traffic through Firestack and records connection metadata and DNS queries visible to the VPN engine.")
         content.addView(section("IMPORTANT LIMITATIONS"))
         note("AI classification is evidence-based but incomplete. Manifest SDK indicators do not prove active use, and package matches do not verify publisher signatures.")
         note("Per-app Wi-Fi and mobile data totals are available for the last 30 days when Android Usage Access is granted. Android may delay or round these statistics.")
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
+        note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
+        note("The 2.0 proof of concept does not yet include persistent IOC storage or feed updates; live IOC matching is not available until indicators are loaded.")
+        note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
     }
 
     private fun settingCard(symbol: String, title: String, description: String, click: () -> Unit) {
@@ -617,6 +804,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareFirewall() {
         if (blocked.isEmpty()) { toast("Select at least one application."); return }
+        monitorModeRequested = false
+        emergencyModeRequested = false
+        requestVpnPermissionOrStart()
+    }
+
+    private fun prepareMonitor() {
+        if (monitored.isEmpty()) { toast("Select at least one application to monitor."); return }
+        monitorModeRequested = true
         emergencyModeRequested = false
         requestVpnPermissionOrStart()
     }
@@ -627,6 +822,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. Keep Aegiscope open so you can stop the mode. Continue?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Block all apps") { _, _ ->
+                monitorModeRequested = false
                 emergencyModeRequested = true
                 requestVpnPermissionOrStart()
             }.show()
@@ -634,10 +830,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestVpnPermissionOrStart() {
         val intent = VpnService.prepare(this)
-        if (intent != null) vpnPermission.launch(intent) else startFirewall(emergencyModeRequested)
+        if (intent != null) vpnPermission.launch(intent)
+        else if (monitorModeRequested) startMonitor() else startFirewall(emergencyModeRequested)
     }
 
     private fun startFirewall(emergency: Boolean = false) {
+        monitorModeRequested = false
         val intent = Intent(this, OfflineVpnService::class.java).apply {
             action = OfflineVpnService.ACTION_START
             putStringArrayListExtra(OfflineVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(blocked))
@@ -650,9 +848,23 @@ class MainActivity : AppCompatActivity() {
         content.postDelayed({ render() }, 1200)
     }
 
+    private fun startMonitor() {
+        monitorModeRequested = false
+        val intent = Intent(this, OfflineVpnService::class.java).apply {
+            action = OfflineVpnService.ACTION_START_MONITOR
+            putStringArrayListExtra(OfflineVpnService.EXTRA_MONITORED_PACKAGES, ArrayList(monitored))
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent) else startService(intent)
+            toast("Network monitor start requested. Android is establishing the local VPN.")
+        } catch (e: Exception) { toast("Unable to start network monitor: " + e.message) }
+        content.postDelayed({ render() }, 1200)
+    }
+
     private fun stopFirewall() {
+        monitorModeRequested = false
         startService(Intent(this, OfflineVpnService::class.java).apply { action = OfflineVpnService.ACTION_STOP })
-        toast("Firewall stop requested.")
+        toast("Network protection stop requested.")
         content.postDelayed({ render() }, 600)
     }
 
