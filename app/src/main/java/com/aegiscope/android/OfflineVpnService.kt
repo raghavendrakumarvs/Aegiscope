@@ -158,6 +158,9 @@ class OfflineVpnService : VpnService() {
             duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
             val tunnel = Intra.connect3(duplicatedTun!!.fd.toLong(), 1500L, bridge)
             firestackTunnel = tunnel
+            if (!tunnel.isConnected) {
+                throw IllegalStateException("Firestack did not establish the forwarding tunnel.")
+            }
             // Firestack duplicates the descriptor during Connect3; close our duplicate.
             duplicatedTun.close()
             duplicatedTun = null
