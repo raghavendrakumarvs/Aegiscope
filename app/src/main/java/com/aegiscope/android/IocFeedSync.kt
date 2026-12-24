@@ -225,8 +225,8 @@ object IocFeedSync {
         val publishedAt = publishedText?.let { parseUtc(it) }
             ?: throw IllegalStateException("Feodo Tracker feed is missing a valid last-updated timestamp.")
         require(publishedAt <= now + TimeUnit.HOURS.toSeconds(1) &&
-            now - publishedAt <= TimeUnit.DAYS.toSeconds(30)) {
-            "Feodo Tracker feed is older than 30 days; stale indicators were not refreshed."
+            now - publishedAt <= TimeUnit.HOURS.toSeconds(48)) {
+            "Feodo Tracker feed is older than 48 hours; stale indicators were not refreshed."
         }
         val indicators = feedText.lineSequence()
             .map { it.trim() }
@@ -241,7 +241,9 @@ object IocFeedSync {
                     severity = "high",
                     source = "Feodo Tracker / abuse.ch",
                     confidence = "provider-recommended",
-                    expiresAtEpochSeconds = now + TimeUnit.DAYS.toSeconds(2)
+                    expiresAtEpochSeconds = publishedAt + TimeUnit.HOURS.toSeconds(48),
+                    firstSeenEpochSeconds = publishedAt,
+                    lastSeenEpochSeconds = publishedAt
                 )
             }
             .distinctBy { it.type to it.value }
