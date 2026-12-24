@@ -5,7 +5,9 @@
 
 A local-first Android application intelligence, privacy assessment and network protection app.
 
-## Capabilities in 1.1
+## Version 2.0 development baseline
+
+This branch is the 2.0 working line, based on the 1.1 feature set. It adds a proof-of-concept selected-app network monitoring mode using the Firestack userspace TUN engine. It is not yet a release candidate and has not passed physical-device validation.
 
 ### Application intelligence
 - Inventories installed applications using Android PackageManager.
@@ -14,44 +16,50 @@ A local-first Android application intelligence, privacy assessment and network p
 - Provides search and classification filters.
 
 ### Privacy intelligence
-- Reviews selected sensitive permissions and distinguishes declared permissions from granted permissions.
-- Displays supported Android special-access indicators, including accessibility, notification access, usage access, overlays and all-files access where available.
+- Reviews sensitive declared/granted permissions and Android special access.
 - Provides an explainable access-footprint indicator. This is not a malware verdict and does not prove that an app used a permission or transmitted data.
 
 ### Per-app data usage
 - Displays Android-reported Wi-Fi and mobile data totals for an individual app over the last 30 days.
-- Requires the user to grant Usage Access in Android Settings.
-- Values may be delayed or rounded by Android. They show traffic volume attributed to an app, not destinations, payload contents or sensitive-data transmission.
+- Requires user-granted Usage Access.
+- Values may be delayed or rounded. They show traffic volume attributed to an app, not destinations, payload contents or sensitive-data transmission.
 
 ### Network protection
-- Lets the user select applications whose network traffic should be blocked.
-- Includes an explicitly confirmed emergency mode.
-- Uses Android VpnService as a local drop-only firewall. It does not forward traffic through a remote VPN server and does not currently provide passive connection monitoring, DNS inspection or IOC detection.
-- The firewall can interrupt connectivity for selected applications while active. It must not be treated as a safety-critical kill switch until physical-device validation is complete.
+- **Firewall mode:** local drop-only VPN that blocks selected apps or all routed applications in emergency mode.
+- **Monitor mode (2.0 POC):** routes selected applications through Firestack and forwards their traffic while recording connection and visible DNS metadata.
+- Only one Android VPN can be active per user/profile; firewall and monitor modes replace one another.
+- Upstream sockets are protected and bound to the active Android Network to avoid VPN routing loops.
+- A bounded in-memory event timeline is shown in the Network Protection screen.
 
-## Product and privacy principles
-- Local-first operation; no account or cloud dependency is required for the implemented features.
-- No analytics or remote application-inventory upload in this build.
-- App classification is evidence-based and communicates uncertainty.
-- A permission grant is not treated as proof of access or data transmission.
-- Network blocking is opt-in and requires explicit user selection.
+### Network monitoring event model
+- DNS query and response callbacks where the query passes through the monitor.
+- Destination IP and port metadata.
+- TCP connection attempts; an established event is emitted only when Firestack reports positive TCP SYN/ACK round-trip evidence.
+- UDP is recorded as datagrams, not as an established connection.
+- App UID/package attribution is used when available. Ambiguous attribution remains unknown or selected-app-group.
 
-## Important limitations
-- Known AI classification is a package identifier match, not cryptographic publisher verification.
-- Probable AI classification is heuristic and can produce false positives or miss AI functionality embedded in an app.
-- Manifest ML indicators suggest a possible capability; they do not prove active use or establish that an app is an AI product.
-- Android permission, special-access and usage-statistics visibility varies by OS version and device manufacturer.
-- Data usage depends on Android's NetworkStats reporting and Usage Access permission.
-- The current VPN is a drop-only firewall, not a traffic-forwarding monitor. It does not inspect encrypted traffic or identify DNS queries.
-- The repository currently produces a debug APK. It is not a production-signed Play Store package.
+### IOC correlation status
+- The local exact-match matcher supports normalized domain, IPv4 and IPv6 indicators with expiry handling.
+- The current monitor starts with an empty IOC set. Persistent IOC storage, CSV/STIX import, trusted feed ingestion and automatic updates are not implemented yet.
+- Do not interpret the current POC as providing live threat-intelligence detection until IOC data sources are configured and validated.
+
+## Important visibility and accuracy limits
+- DNS names are visible only when the query passes through the monitor. DNS over HTTPS, DNS over TLS and DNS over QUIC conceal query names.
+- TLS payloads are not decrypted and no TLS man-in-the-middle is performed.
+- IP fragmentation and TCP stream reassembly are not fully implemented in the standalone packet/DNS parsing utilities.
+- A TCP attempt is not labelled established without handshake evidence.
+- AI package classification is not publisher-signature verification or proof of active AI use.
+- Permission grants and usage totals do not prove access or data transmission.
+- Firestack integration, app attribution, DNS routing, IPv4/IPv6, QUIC, network transitions, VPN revocation, battery impact and throughput still require physical-device validation.
+- This branch produces a debug APK only. It is not a production-signed Play Store package.
 
 ## Technical baseline
 - Kotlin Android application with native Android views.
 - Android PackageManager, supported permission/AppOps/settings APIs and NetworkStatsManager.
-- Android VpnService for selected-application packet dropping.
-- SharedPreferences for selected-app and firewall state.
-- JUnit unit tests.
-- GitHub Actions runs unit tests, assembles a debug APK and publishes the APK with a SHA-256 checksum.
+- Android VpnService with Firestack `d56e399fd5` for the 2.0 forwarding proof of concept.
+- Local in-memory network event journal and exact-match IOC engine.
+- JUnit tests for access footprint, packet/DNS parsing, IOC normalization and TCP handshake state.
+- GitHub Actions runs unit tests, assembles a debug APK and publishes the APK plus SHA-256 checksum.
 
 ## Build
 
@@ -67,16 +75,17 @@ APK output:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The GitHub Actions artifact for this version is named `Aegiscope-1.1-debug`. It contains the installable debug APK and its SHA-256 checksum.
+The GitHub Actions artifact is named `Aegiscope-2.0-debug`.
 
-## Validation and next development phase
+## Third-party software
 
-Version 1.1 is the current feature baseline. Physical-device validation is still required, particularly for VPN lifecycle, selected and unselected app connectivity, IPv4/IPv6, DNS behaviour, revocation, OEM background restrictions and Usage Access reporting.
-
-The planned 2.0 working base will introduce a proper VPN traffic-forwarding architecture, per-app network observation, visible DNS metadata where technically available, local IOC matching and in-app IOC feed updates. Those capabilities are not included in 1.1.
+The 2.0 proof of concept includes Firestack, pinned to `com.celzero:firestack:d56e399fd5@aar`, under the Mozilla Public License 2.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt). No Firestack source files have been modified.
 
 ## Privacy and security
-Do not submit personal device inventories, signing keys, passwords, API tokens or sensitive diagnostic output to public issues. Report security concerns privately to the repository maintainer.
+- App inventory, network events and IOC matching remain local in the current implementation.
+- No observed domains, destination IPs or application inventory are sent to threat-intelligence providers.
+- Feed update networking will be added separately and must not upload observed traffic.
+- Do not submit signing keys, passwords, API tokens or sensitive device diagnostics to public issues. Report security concerns privately to the repository maintainer.
 
 ## Licence
-No open-source licence has been selected. Until one is added, do not assume the code is licensed for reuse or redistribution.
+No open-source licence has been selected for Aegiscope itself. The Firestack component remains separately governed by MPL-2.0.
