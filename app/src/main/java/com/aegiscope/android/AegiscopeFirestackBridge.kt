@@ -207,9 +207,8 @@ class AegiscopeFirestackBridge(
     }
 
     override fun svcRoute(
-        sid: String, pid: String, cid: String, network: String, sipport: String, dipport: String
+        sid: String, pid: String, network: String, sipport: String, dipport: String
     ): Tab = Tab().apply {
-        this.cid = cid
         this.block = true
     }
 
