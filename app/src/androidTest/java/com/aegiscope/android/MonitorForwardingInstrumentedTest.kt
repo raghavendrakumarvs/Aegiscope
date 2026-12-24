@@ -83,10 +83,17 @@ class MonitorForwardingInstrumentedTest {
     private fun approveVpnIfNeeded(context: Context, device: UiDevice) {
         val approval = VpnService.prepare(context) ?: return
         context.startActivity(approval.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val button = device.wait(Until.findObject(By.text("OK")), 10_000)
-            ?: device.wait(Until.findObject(By.text("Allow")), 5_000)
-            ?: device.wait(Until.findObject(By.textContains("OK")), 5_000)
-        requireNotNull(button) { "VPN consent dialog did not expose an approval button." }.click()
+        val button = device.wait(Until.findObject(By.res("android", "button1")), 8_000)
+            ?: device.wait(Until.findObject(By.res("com.android.vpndialogs", "button1")), 3_000)
+            ?: device.wait(Until.findObject(By.text("OK")), 3_000)
+            ?: device.wait(Until.findObject(By.text("Allow")), 3_000)
+            ?: device.wait(Until.findObject(By.text("Continue")), 3_000)
+            ?: device.wait(Until.findObject(By.text("Start")), 3_000)
+            ?: device.wait(Until.findObject(By.textContains("OK")), 3_000)
+        requireNotNull(button) {
+            "VPN consent dialog did not expose an approval button. Visible buttons: " +
+                device.findObjects(By.clazz("android.widget.Button")).map { it.text }.joinToString()
+        }.click()
         device.waitForIdle()
     }
 
