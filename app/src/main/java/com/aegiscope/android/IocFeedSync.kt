@@ -109,6 +109,7 @@ object IocFeedSync {
     private const val THREATFOX_URL = "https://threatfox-api.abuse.ch/api/v1/"
     private const val URLHAUS_EXPORT_BASE = "https://urlhaus-api.abuse.ch/v2/files/exports/"
 
+    @Synchronized
     fun run(context: Context, apiKey: String): IocSyncSummary {
         require(apiKey.isNotBlank()) { "Configure a personal abuse.ch Auth-Key first." }
         var succeeded = 0
@@ -268,8 +269,9 @@ object IocFeedSync {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.use { readBounded(it) } ?: ByteArray(0)
             if (code !in 200..299) {
-                val detail = String(response, StandardCharsets.UTF_8).take(240)
-                throw IllegalStateException("HTTP $code from ${url.host}: ${detail.ifBlank { "request rejected" }}")
+                // Never include response bodies or request paths in errors: URLhaus
+                // requires the personal Auth-Key in the export URL path.
+                throw IllegalStateException("HTTP $code from " + url.host)
             }
             return response
         } finally {
