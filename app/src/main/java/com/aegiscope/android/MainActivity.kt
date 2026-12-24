@@ -140,11 +140,13 @@ class MainActivity : AppCompatActivity() {
         }
         render()
         Thread({
-            IocFeedRefreshScheduler.schedule(applicationContext)
+            runCatching { IocFeedRefreshScheduler.schedule(applicationContext) }
             val feedPrefs = getSharedPreferences("aegiscope_ioc_settings", MODE_PRIVATE)
             if (!feedPrefs.getBoolean("initial_feed_sync_queued", false)) {
-                IocFeedRefreshScheduler.refreshNow(applicationContext)
-                feedPrefs.edit().putBoolean("initial_feed_sync_queued", true).commit()
+                runCatching {
+                    IocFeedRefreshScheduler.refreshNow(applicationContext)
+                    feedPrefs.edit().putBoolean("initial_feed_sync_queued", true).commit()
+                }
             }
             val scannedApps = scanner.scanInstalledApps()
             runOnUiThread {
@@ -692,7 +694,7 @@ class MainActivity : AppCompatActivity() {
                 ))
                 heading.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
                 heading.addView(label(
-                    if (appMatches > 0) appMatches.toString() + " IOC" else "MONITORED",
+                    if (appMatches > 0) appMatches.toString() + " THREAT" else "MONITORED",
                     10, if (appMatches > 0) AMBER else TEAL, true
                 ))
                 item.addView(heading)
@@ -814,7 +816,7 @@ class MainActivity : AppCompatActivity() {
             secondary(content, "Clear session activity") {
                 AlertDialog.Builder(this)
                     .setTitle("Clear network activity?")
-                    .setMessage("This removes only the in-memory event history for this session. IOC indicators and feed data are not deleted.")
+                    .setMessage("This removes only the in-memory event history for this session. Threat data and downloaded feeds are not deleted.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Clear") { _, _ ->
                         NetworkEventStore.clear()
@@ -1229,7 +1231,7 @@ class MainActivity : AppCompatActivity() {
             toast("Imported $imported local indicators. They will be matched during the next monitor start.")
             render()
         } catch (error: Exception) {
-            toast("IOC import failed: ${error.message ?: "Invalid CSV file"}")
+            toast("Threat-data import failed: ${error.message ?: "Invalid CSV file"}")
         }
     }
 
