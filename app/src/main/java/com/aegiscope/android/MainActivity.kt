@@ -276,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         val intelligence = card()
         intelligence.addView(label("THREAT INTELLIGENCE", 12, TEAL, true))
         intelligence.addView(label("Review locally stored indicators, community feed status and update history.", 12, MUTED))
-        secondary(intelligence, "Open IOC feed manager") { tab = "IOC Feeds"; render() }
+        secondary(intelligence, "Open threat-feed settings") { tab = "IOC Feeds"; render() }
         content.addView(intelligence, params(10, 8))
         val search = EditText(this).apply {
             hint = "Search apps or package names"; setSingleLine(true)
@@ -642,7 +642,7 @@ class MainActivity : AppCompatActivity() {
         val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metric(overview, "Selected apps", selectedApps.size)
         metric(overview, "Network events", events.size)
-        metric(overview, "IOC matches", matches.size)
+        metric(overview, "Threat matches", matches.size)
         content.addView(overview, params(0, 4))
         content.addView(label(
             connections.toString() + " connection events  ·  " + dns.toString() +
@@ -699,7 +699,7 @@ class MainActivity : AppCompatActivity() {
                 val counts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 metric(counts, "Connections", appConnections)
                 metric(counts, "DNS", appDns)
-                metric(counts, "IOC matches", appMatches)
+                metric(counts, "Threat matches", appMatches)
                 item.addView(counts)
                 if (latest == null) {
                     item.addView(label("No events attributed to this app in the current session.", 11, MUTED))
@@ -739,7 +739,7 @@ class MainActivity : AppCompatActivity() {
 
         content.addView(section("RECENT NETWORK ACTIVITY"))
         val eventFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("All", "Connections", "DNS", "IOC").forEach { filterName ->
+        listOf("All", "Connections", "DNS", "Threats").forEach { filterName ->
             val chip = actionText(filterName) {
                 monitorEventFilter = filterName
                 render()
@@ -757,7 +757,7 @@ class MainActivity : AppCompatActivity() {
                     event.type == NetworkEventType.DATAGRAM_OBSERVED
                 "DNS" -> event.type == NetworkEventType.DNS_QUERY_OBSERVED ||
                     event.type == NetworkEventType.DNS_RESPONSE_OBSERVED
-                "IOC" -> event.type == NetworkEventType.IOC_MATCH
+                "Threats" -> event.type == NetworkEventType.IOC_MATCH
                 else -> true
             }
         }
@@ -831,8 +831,8 @@ class MainActivity : AppCompatActivity() {
                 val feeds = database.feedStatuses()
                 count.toString() + " active indicators · " + feeds.size + " local feed(s)"
             }
-        }.getOrDefault("Local IOC database unavailable")
-        content.addView(info("LOCAL IOC COVERAGE", iocSummary, TEAL))
+        }.getOrDefault("Local threat data unavailable")
+        content.addView(info("LOCAL THREAT DATA", iocSummary, TEAL))
         secondary(content, "Manage threat intelligence feeds") {
             tab = "IOC Feeds"
             render()
@@ -1051,7 +1051,7 @@ class MainActivity : AppCompatActivity() {
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
             tab = "About"; render()
         }
-        content.addView(label("Internet is used to download IOC feed updates. Providers may receive standard connection metadata such as your public IP address, request time and client information exposed by the connection. Aegiscope does not upload your app inventory, observed traffic, DNS queries, destination IPs, IOC matches or device activity. No analytics, advertising trackers or telemetry.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+        content.addView(label("Internet is used to download threat-feed updates. Providers may receive standard connection metadata such as your public IP address, request time and client information exposed by the connection. Aegiscope does not upload your app inventory, observed traffic, DNS queries, destination IPs, Threat matches or device activity. No analytics, advertising trackers or telemetry.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
     }
 
 
@@ -1076,8 +1076,8 @@ class MainActivity : AppCompatActivity() {
         val credential = card()
         credential.addView(label("OPTIONAL ADVANCED SOURCES", 13, TEAL, true))
         credential.addView(label(if (configured) "Optional personal abuse.ch key is saved encrypted with Android Keystore. This adds ThreatFox and URLhaus data." else "No key is needed for the built-in Feodo Tracker and Spamhaus feeds. Advanced users may add a personal abuse.ch key to include ThreatFox and URLhaus.", 12, MUTED))
-        primary(credential, if (configured) "Replace abuse.ch API key" else "Add optional abuse.ch key") { configureAbuseKey() }
-        if (configured) secondary(credential, "Remove saved API key") {
+        primary(credential, if (configured) "Replace provider key" else "Add optional provider key") { configureAbuseKey() }
+        if (configured) secondary(credential, "Remove saved provider key") {
             IocCredentialStore.clear(this)
             toast("Saved feed credential removed.")
             render()
@@ -1138,7 +1138,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(section("INTERNET USE & PRIVACY"))
         note("An internet connection is required only to download or update supported threat feeds. Application intelligence, privacy assessment, network monitoring, matching against already downloaded indicators and network protection run locally.")
         note("Feed providers may receive standard connection metadata such as your public IP address, request time and client information exposed by the connection. The exact metadata depends on the network and HTTP client behaviour.")
-        note("Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, IOC matches or device activity to Aegiscope or feed-provider servers.")
+        note("Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, Threat matches or device activity to Aegiscope or feed-provider servers.")
         note("Aegiscope has no remote VPN server and does not use analytics, advertising trackers or telemetry.")
         content.addView(section("DATA AND USAGE NOTES"))
         note("Network matching supports exact domains and IP addresses, plus IPv4/IPv6 network ranges from Spamhaus DROP. URL paths, file hashes and IP:port combinations are not matched by the current network monitor.")
@@ -1150,24 +1150,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun configureAbuseKey() {
         val input = EditText(this).apply {
-            hint = "Paste your personal abuse.ch Auth-Key"
+            hint = "Paste your personal provider key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(WHITE)
             setHintTextColor(MUTED)
             setSingleLine(true)
         }
         AlertDialog.Builder(this)
-            .setTitle("Configure abuse.ch API key")
+            .setTitle("Optional advanced provider access")
             .setMessage("Create a free personal Auth-Key at auth.abuse.ch. The key is stored as AES-GCM ciphertext using an Android Keystore key. It is sent only to the provider APIs during feed downloads.")
             .setView(input)
             .setPositiveButton("Save securely") { _, _ ->
                 try {
                     IocCredentialStore.saveKey(this, input.text?.toString().orEmpty())
-                    toast("API key saved securely.")
+                    toast("Provider key saved securely.")
                     IocFeedRefreshScheduler.refreshNow(this)
                     content.postDelayed({ render() }, 900)
                 } catch (error: Exception) {
-                    toast("Unable to save API key: ${error.message}")
+                    toast("Unable to save provider key: ${error.message}")
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -1179,12 +1179,12 @@ class MainActivity : AppCompatActivity() {
         val current = IocFeedRefreshScheduler.intervalHours(this)
         val selected = choices.indexOf(current).coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("Automatic IOC update frequency")
+            .setTitle("Automatic threat-data update frequency")
             .setSingleChoiceItems(choices.map { "Every $it hours" }.toTypedArray(), selected) { dialog, which ->
                 val hours = choices[which]
                 IocFeedRefreshScheduler.setIntervalHours(this, hours)
                 dialog.dismiss()
-                toast("Automatic IOC updates set to every $hours hours.")
+                toast("Automatic threat-data updates set to every $hours hours.")
                 render()
             }
             .setNegativeButton("Cancel", null)
