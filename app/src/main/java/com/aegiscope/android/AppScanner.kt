@@ -17,6 +17,7 @@ class AppScanner(private val context: Context) {
     // These records identify known package IDs; they do not verify publisher signatures.
     private val knownAiPackages = mapOf(
         "com.openai.chatgpt" to "Package identifier is in the Aegiscope known-AI catalogue.",
+        "ai.sarvam.indus" to "Indus by Sarvam package identifier, confirmed against its Google Play listing.",
         "com.anthropic.claude" to "Package identifier is in the Aegiscope known-AI catalogue.",
         "com.google.android.apps.bard" to "Package identifier is in the Aegiscope known-AI catalogue.",
         "com.microsoft.copilot" to "Package identifier is in the Aegiscope known-AI catalogue.",
@@ -29,7 +30,11 @@ class AppScanner(private val context: Context) {
     private val aiTokens = setOf(
         "openai", "chatgpt", "anthropic", "claude", "gemini", "bard",
         "copilot", "perplexity", "deepseek", "grok", "mistral",
-        "midjourney", "characterai", "poe"
+        "midjourney", "characterai", "poe", "sarvam", "indus",
+        "krutrim", "llama", "qwen", "kimi", "zhipu", "minimax",
+        "you.com", "youai", "phind", "janitorai", "replika",
+        "huggingchat", "huggingface", "blackbox", "writesonic",
+        "jasper", "rytr", "notion ai", "meta ai", "le chat"
     )
 
     private data class PermissionRule(
