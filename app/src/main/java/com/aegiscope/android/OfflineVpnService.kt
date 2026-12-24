@@ -54,9 +54,12 @@ class OfflineVpnService : VpnService() {
                 startMonitor(packages)
             }
             ACTION_STOP -> {
-                stopFirewall()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                if (stopFirewall()) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                } else {
+                    updateNotification("STOP FAILED — VPN resources are still being released. Open Aegiscope and retry.")
+                }
             }
             else -> stopSelf(startId)
         }
@@ -282,23 +285,50 @@ class OfflineVpnService : VpnService() {
             .apply()
     }
 
-    private fun stopFirewall() {
+    @Synchronized
+    private fun stopFirewall(): Boolean {
         running.set(false)
+        val previousMode = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getString(KEY_MODE, "OFF").orEmpty()
+        val previousPackages = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getStringSet(KEY_ACTIVE_PACKAGES, emptySet()).orEmpty().toSet()
         val tunnel = firestackTunnel
-        firestackTunnel = null
-        firestackBridge = null
         val descriptor = vpnInterface
-        vpnInterface = null
-        packetThread?.interrupt()
-        packetThread = null
+        var failure: String? = null
+
         try {
             tunnel?.disconnect()
-        } catch (_: Exception) {
-            // Continue closing the Android TUN descriptor even if native teardown fails.
-        } finally {
-            try { descriptor?.close() } catch (_: Exception) {}
-            saveState(false, emptySet(), "", false, "OFF")
+            firestackTunnel = null
+        } catch (error: Exception) {
+            failure = "Firestack tunnel shutdown failed: ${error.javaClass.simpleName}"
         }
+
+        try {
+            descriptor?.close()
+            vpnInterface = null
+        } catch (error: Exception) {
+            val closeError = "Android VPN interface close failed: ${error.javaClass.simpleName}"
+            failure = listOfNotNull(failure, closeError).joinToString("; ")
+        }
+
+        firestackBridge = null
+        packetThread?.interrupt()
+        packetThread?.let { thread ->
+            if (thread !== Thread.currentThread()) {
+                try { thread.join(1_000) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            }
+        }
+        if (packetThread?.isAlive == false) packetThread = null
+
+        val released = firestackTunnel == null && vpnInterface == null
+        if (released && failure == null) {
+            saveState(false, emptySet(), "", false, "OFF")
+            return true
+        }
+
+        val message = failure ?: "VPN resources have not yet been confirmed as released."
+        saveState(true, previousPackages, message, false, previousMode.ifBlank { "MONITOR" })
+        return false
     }
 
     override fun onRevoke() {
