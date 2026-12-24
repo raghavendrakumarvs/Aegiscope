@@ -84,7 +84,7 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
             val value = LocalIocMatcher.normalize(indicator.type, indicator.value)
                 ?: throw IllegalArgumentException("Invalid ${indicator.type} indicator: ${indicator.value}")
             indicator.copy(value = value, source = indicator.source.ifBlank { feedId })
-        }.distinctBy { Triple(it.type, it.value, it.source) }
+        }.distinctBy { it.type to it.value }
 
         val db = writableDatabase
         db.beginTransaction()
