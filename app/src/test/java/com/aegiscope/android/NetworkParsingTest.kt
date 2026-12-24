@@ -107,6 +107,18 @@ class NetworkParsingTest {
         assertEquals(IndicatorType.IPV6, matcher.matchIp("2001:db8:0:0:0:0:0:1")?.indicator?.type)
     }
 
+    @Test fun matchesIpv4AndIpv6CidrRangesLocally() {
+        val matcher = LocalIocMatcher(listOf(
+            ThreatIndicator(IndicatorType.IPV4, "192.0.2.129/24", category = "network-range", source = "Spamhaus DROP"),
+            ThreatIndicator(IndicatorType.IPV6, "2001:db8:abcd:12::1/64", category = "network-range", source = "Spamhaus DROP")
+        ))
+        assertEquals("192.0.2.0/24", LocalIocMatcher.normalize(IndicatorType.IPV4, "192.0.2.129/24"))
+        assertEquals("192.0.2.44", matcher.matchIp("192.0.2.44")?.observedValue)
+        assertNull(matcher.matchIp("192.0.3.1"))
+        assertNotNull(matcher.matchIp("2001:db8:abcd:12::99"))
+        assertNull(matcher.matchIp("2001:db8:abcd:13::1"))
+    }
+
     @Test fun ignoresInvalidAndExpiredIndicators() {
         val matcher = LocalIocMatcher(listOf(
             ThreatIndicator(IndicatorType.DOMAIN, "*.bad.example"),
