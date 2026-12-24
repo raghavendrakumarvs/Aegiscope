@@ -2,6 +2,8 @@ package com.aegiscope.android
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import com.celzero.firestack.backend.Backend
@@ -37,15 +39,38 @@ class AegiscopeFirestackBridge(
         try { vpnService.protect(fd.toInt()) } catch (_: Exception) { }
     }
 
+    /**
+     * activeNetwork points at Aegiscope's VPN after establish(). Binding Firestack's
+     * own outbound sockets to that network can feed them back into the TUN and stall
+     * every monitored app. Select a connected non-VPN network instead.
+     */
+    private fun underlyingNetwork(): Network? {
+        return connectivity.allNetworks
+            .mapNotNull { network ->
+                connectivity.getNetworkCapabilities(network)?.let { capabilities ->
+                    network to capabilities
+                }
+            }
+            .filter { (_, capabilities) ->
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+            .maxByOrNull { (_, capabilities) ->
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 1
+            }
+            ?.first
+    }
+
     private fun bindToActiveNetwork(fd: Long) {
+        // Protect first to prevent a routing loop, then bind to the physical underlay.
         protect(null, fd)
-        val network = connectivity.activeNetwork ?: return
+        val network = underlyingNetwork() ?: return
         var descriptor: ParcelFileDescriptor? = null
         try {
             descriptor = ParcelFileDescriptor.fromFd(fd.toInt())
             network.bindSocket(descriptor.fileDescriptor)
         } catch (_: Exception) {
-            // Keep the socket protected even if no active Network can be bound.
+            // The socket remains protected if the underlay changes during binding.
         } finally {
             try { descriptor?.close() } catch (_: Exception) {}
         }
