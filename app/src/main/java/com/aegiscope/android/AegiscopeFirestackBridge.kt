@@ -193,7 +193,7 @@ class AegiscopeFirestackBridge(
             attributionConfidence = confidence,
             protocol = "DNS",
             dnsName = summary.qName,
-            dnsRecordType = summary.qType,
+            dnsRecordType = summary.qType.toInt(),
             answerIps = answerIps,
             evidence = "Firestack DNS response; server=${summary.server}, rcode=${summary.rCode}, " +
                 "status=${summary.status}, latency=${summary.latency} s, cached=${summary.cached}."
