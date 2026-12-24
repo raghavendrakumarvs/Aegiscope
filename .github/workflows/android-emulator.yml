@@ -20,7 +20,7 @@ concurrency:
 jobs:
   emulator-tests:
     name: Monitor forwarding and VPN lifecycle
-    runs-on: ubuntu-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Check out source
@@ -55,8 +55,6 @@ jobs:
 
       - name: Boot emulator and exercise Monitor
         uses: ReactiveCircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           emulator-boot-timeout: 900
