@@ -105,6 +105,12 @@ The 2.0 proof of concept includes Firestack, pinned to `com.celzero:firestack:d5
 No open-source licence has been selected for Aegiscope itself. The Firestack component remains separately governed by MPL-2.0.
 
 
+## 2.0.10 development changes
+
+- Set the physical underlying Android network on the VPN Builder before establishing the VPN interface. The prior ordering set this after establish and therefore did not configure the created VPN's underlay.
+- Record receipt of Monitor-start and Stop service actions, plus VPN interface establishment, in the local diagnostics log.
+- Diagnostics export now includes app version, Monitor active state, mode and last service error, even when no lifecycle log file exists. This helps distinguish an old installation from a service-start or logging failure.
+
 ## 2.0.9 development changes
 
 - Removed the synchronous wait for Android's VPN-network disappearance from inside the VPN service. Stop now completes after Firestack, the TUN descriptor and local worker resources are released; Android can tear down the VPN network as the service exits, avoiding a service/network-release wait cycle.
