@@ -580,20 +580,43 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    private var monitorInventoryExpanded = false
+
     private fun monitorScreen() {
         content.addView(label("NETWORK MONITORING", 22, WHITE, true))
         addProtectionSubnav()
         val prefsNow = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
         val on = active()
         val mode = prefsNow.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
-        val status = card()
-        status.addView(label(if (mode == "MONITOR" && on) "●  PASSIVE MONITOR ACTIVE" else "○  MONITOR INACTIVE", 12, if (mode == "MONITOR" && on) TEAL else MUTED, true))
-        status.addView(label(if (mode == "MONITOR" && on) "Monitoring selected apps while forwarding their traffic. Blocking is not enabled in this mode." else "Choose applications and start passive monitoring. Their network connectivity should continue normally.", 13, MUTED))
-        content.addView(status, params(8, 10))
         val monitorActive = on && mode == "MONITOR"
+        val events = NetworkEventStore.snapshot(500)
+        val matches = events.filter { it.type == NetworkEventType.IOC_MATCH }
+        val connections = events.count {
+            it.type == NetworkEventType.CONNECTION_ATTEMPT_OBSERVED ||
+                it.type == NetworkEventType.CONNECTION_ESTABLISHED ||
+                it.type == NetworkEventType.DATAGRAM_OBSERVED
+        }
+        val dns = events.count {
+            it.type == NetworkEventType.DNS_QUERY_OBSERVED ||
+                it.type == NetworkEventType.DNS_RESPONSE_OBSERVED
+        }
+        val selectedApps = apps.filter { it.packageName in monitored && it.packageName != packageName }
+            .sortedBy { it.appName.lowercase() }
+
+        val status = card()
+        status.addView(label(
+            if (monitorActive) "●  PASSIVE MONITOR ACTIVE" else "○  MONITOR INACTIVE",
+            12, if (monitorActive) TEAL else MUTED, true
+        ))
+        status.addView(label(
+            if (monitorActive) "Selected app traffic is forwarded while visible connection and DNS metadata is observed. Blocking is not enabled in this mode."
+            else "Select applications and start passive monitoring. If an app loses connectivity, stop monitoring immediately.",
+            13, MUTED
+        ))
+        content.addView(status, params(8, 8))
         actionPair(
             content,
-            if (monitorActive) "Apply app selection" else "Start monitoring",
+            if (monitorActive) "Apply selection" else "Start monitoring",
             monitored.isNotEmpty(),
             { prepareMonitor() },
             "Stop monitoring",
@@ -601,79 +624,233 @@ class MainActivity : AppCompatActivity() {
             { stopFirewall() }
         )
 
+        content.addView(section("SESSION OVERVIEW"))
+        val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metric(overview, "Selected apps", selectedApps.size)
+        metric(overview, "Network events", events.size)
+        metric(overview, "IOC matches", matches.size)
+        content.addView(overview, params(0, 4))
+        content.addView(label(
+            connections.toString() + " connection events  ·  " + dns.toString() +
+                " DNS events  ·  History is held in memory for this session",
+            10, MUTED
+        ))
+
+        content.addView(section("MONITORED APPLICATIONS"))
+        if (selectedApps.isEmpty()) {
+            content.addView(info(
+                "No applications selected",
+                "Open Manage monitored apps below and select one or more applications.",
+                MUTED
+            ))
+        } else {
+            selectedApps.forEach { app ->
+                val appEvents = events.filter {
+                    it.packageName == app.packageName || app.packageName in it.packageNames
+                }
+                val appMatches = appEvents.count { it.type == NetworkEventType.IOC_MATCH }
+                val appConnections = appEvents.count {
+                    it.type == NetworkEventType.CONNECTION_ATTEMPT_OBSERVED ||
+                        it.type == NetworkEventType.CONNECTION_ESTABLISHED ||
+                        it.type == NetworkEventType.DATAGRAM_OBSERVED
+                }
+                val appDns = appEvents.count {
+                    it.type == NetworkEventType.DNS_QUERY_OBSERVED ||
+                        it.type == NetworkEventType.DNS_RESPONSE_OBSERVED
+                }
+                val latest = appEvents.maxByOrNull { it.timestampEpochMillis }
+                val item = card()
+                val heading = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                heading.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+                    marginEnd = dp(10)
+                })
+                val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                names.addView(label(app.appName, 14, WHITE, true))
+                names.addView(label(
+                    if (latest == null) "Waiting for network activity"
+                    else "Last activity " + android.text.format.DateFormat.format(
+                        "HH:mm:ss", java.util.Date(latest.timestampEpochMillis)
+                    ),
+                    10, MUTED
+                ))
+                heading.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+                heading.addView(label(
+                    if (appMatches > 0) appMatches.toString() + " IOC" else "MONITORED",
+                    10, if (appMatches > 0) AMBER else TEAL, true
+                ))
+                item.addView(heading)
+                val counts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                metric(counts, "Connections", appConnections)
+                metric(counts, "DNS", appDns)
+                metric(counts, "IOC matches", appMatches)
+                item.addView(counts)
+                if (latest == null) {
+                    item.addView(label("No events attributed to this app in the current session.", 11, MUTED))
+                } else {
+                    val recent = appEvents.asReversed().take(2).mapNotNull {
+                        it.dnsName ?: it.destinationIp
+                    }.distinct()
+                    if (recent.isNotEmpty()) {
+                        item.addView(label("Recent destinations: " + recent.joinToString(" · "), 10, MUTED))
+                    }
+                }
+                content.addView(item, params(0, 8))
+            }
+        }
+
+        content.addView(section("RECENT NETWORK ACTIVITY"))
+        val recentEvents = events.asReversed().take(40)
+        content.addView(label(
+            recentEvents.size.toString() + " latest events · " + events.size.toString() +
+                " retained (maximum 2,500)",
+            10, MUTED
+        ))
+        if (recentEvents.isEmpty()) {
+            content.addView(info(
+                "No network activity recorded yet",
+                "Start monitoring and use a selected application. Only metadata visible to the VPN engine can appear here.",
+                MUTED
+            ))
+        } else {
+            recentEvents.forEach { event ->
+                val appText = event.packageName
+                    ?: event.packageNames.joinToString().ifBlank {
+                        if (event.uid != null) "UID " + event.uid + " · app attribution unavailable"
+                        else "App attribution unavailable"
+                    }
+                val destination = event.indicatorValue ?: event.dnsName
+                    ?: event.destinationIp ?: event.answerIps.joinToString().ifBlank {
+                        "Destination unavailable"
+                    }
+                val item = card()
+                item.addView(label(
+                    event.type.name.replace('_', ' '), 10,
+                    if (event.type == NetworkEventType.IOC_MATCH) AMBER else TEAL, true
+                ))
+                item.addView(label(appText, 12, WHITE, true))
+                item.addView(label(
+                    destination + (event.destinationPort?.let { ":$it" } ?: ""),
+                    11, MUTED
+                ))
+                item.addView(label(
+                    android.text.format.DateFormat.format(
+                        "HH:mm:ss", java.util.Date(event.timestampEpochMillis)
+                    ).toString() + " · " +
+                        event.attributionConfidence.name.replace('_', ' '),
+                    9, MUTED
+                ))
+                if (event.type == NetworkEventType.IOC_MATCH) {
+                    item.addView(label(
+                        "Indicator: " + (event.indicatorType ?: "unknown") +
+                            " · Source: " + (event.indicatorSource ?: "unspecified"),
+                        10, AMBER
+                    ))
+                }
+                item.addView(label(event.evidence, 10, MUTED))
+                content.addView(item, params(5, 0))
+            }
+            secondary(content, "Clear session activity") {
+                AlertDialog.Builder(this)
+                    .setTitle("Clear network activity?")
+                    .setMessage("This removes only the in-memory event history for this session. IOC indicators and feed data are not deleted.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        NetworkEventStore.clear()
+                        render()
+                    }
+                    .show()
+            }
+        }
+
+        content.addView(section("THREAT INTELLIGENCE"))
         val iocSummary = runCatching {
             IocDatabase(this).use { database ->
                 val count = database.loadActiveIndicators().size
                 val feeds = database.feedStatuses()
-                "$count active indicators · ${feeds.size} local feed(s)"
+                count.toString() + " active indicators · " + feeds.size + " local feed(s)"
             }
         }.getOrDefault("Local IOC database unavailable")
-        content.addView(info("LOCAL IOC INTELLIGENCE", iocSummary, TEAL), params(0, 10))
-        secondary(content, "Manage threat intelligence feeds") { tab = "IOC Feeds"; render() }
+        content.addView(info("LOCAL IOC COVERAGE", iocSummary, TEAL))
+        secondary(content, "Manage threat intelligence feeds") {
+            tab = "IOC Feeds"
+            render()
+        }
         content.addView(info(
             "Visibility limits",
-            "Monitoring records destination IP/port and DNS queries visible to the VPN engine. DNS over HTTPS, DNS over TLS and DNS over QUIC hide query names; encrypted payloads are not decrypted. No TLS interception is performed.",
+            "Monitoring records destination IP/port and DNS names visible to the VPN engine. DNS over HTTPS, DNS over TLS and DNS over QUIC can hide query names; encrypted payloads are not decrypted. No TLS interception is performed.",
             AMBER
-        ), params(0, 14))
+        ), params(0, 8))
 
-        content.addView(section("SELECT APPS TO MONITOR"))
-        content.addView(label("Choose apps whose network connections and visible DNS activity should be observed while their traffic continues to work.", 12, MUTED))
-        content.addView(row(label("SELECT APPS TO MONITOR", 12, TEAL, true),
-            label(monitored.size.toString() + " selected", 12, MUTED, true)))
-        val monitorSearch = EditText(this).apply {
-            hint = "Find an app to monitor"; setSingleLine(true); textSize = 13f
-            setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = rounded(CARD, 14); setText(monitorQuery)
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { monitorQuery = s?.toString().orEmpty(); refreshMonitoringRows() }
-                override fun afterTextChanged(s: android.text.Editable?) {}
-            })
-        }
-        content.addView(monitorSearch, params(8, 8))
-        val monitorFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("All apps", "AI apps", "Selected").forEach { f ->
-            val chip = actionText(f) { monitorFilter = f; render() }
-            chip.textSize = 11f
-            chip.background = rounded(if (monitorFilter == f) TEAL_DARK else CARD, 18)
-            monitorFilters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply { marginEnd = dp(5) })
-        }
-        content.addView(monitorFilters)
-        val monitorBulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        monitorBulk.addView(actionText("Select visible") {
-            monitored.addAll(visibleMonitoringApps().map { it.packageName })
-            prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
-            render()
-        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
-        monitorBulk.addView(actionText("Clear visible") {
-            monitored.removeAll(visibleMonitoringApps().map { it.packageName }.toSet())
-            prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
-            render()
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        content.addView(monitorBulk, params(7, 2))
-        val monitorList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "monitor_rows" }
-        content.addView(monitorList, params(10, 0))
-        fillMonitoringRows(monitorList)
-        content.addView(section("RECENT NETWORK EVENTS"))
-        val events = NetworkEventStore.snapshot(30).asReversed()
-        content.addView(label("${events.size} recent events · held in memory for this session", 11, MUTED))
-        if (events.isEmpty()) {
-            content.addView(info("No network events yet", "Start monitoring selected apps to see observed connection and DNS metadata.", MUTED))
-        } else {
-            events.forEach { event ->
-                val appText = event.packageName ?: event.packageNames.joinToString().ifBlank { "Selected app group / UID unknown" }
-                val destination = event.dnsName ?: event.destinationIp ?: "Destination unavailable"
-                val item = card()
-                item.addView(label(event.type.name.replace('_', ' '), 10,
-                    if (event.type == NetworkEventType.IOC_MATCH) AMBER else TEAL, true))
-                item.addView(label(appText, 13, WHITE, true))
-                item.addView(label(destination + (event.destinationPort?.let { ":$it" } ?: ""), 11, MUTED))
-                item.addView(label(event.evidence, 10, MUTED))
-                content.addView(item, params(6, 0))
+        content.addView(row(
+            label("MANAGE MONITORED APPS", 12, TEAL, true),
+            actionText(if (monitorInventoryExpanded) "Hide list  ▴" else "Show list  ▾") {
+                monitorInventoryExpanded = !monitorInventoryExpanded
+                render()
             }
-            secondary(content, "Clear recent event history") { NetworkEventStore.clear(); render() }
+        ), params(12, 5))
+        if (monitorInventoryExpanded) {
+            content.addView(label(
+                "Choose apps here. Changes are applied to the VPN when you tap Apply selection or Start monitoring.",
+                11, MUTED
+            ))
+            content.addView(row(
+                label("SELECT APPS TO MONITOR", 11, TEAL, true),
+                label(monitored.size.toString() + " selected", 11, MUTED, true)
+            ), params(7, 0))
+            val monitorSearch = EditText(this).apply {
+                hint = "Find an app to monitor"
+                setSingleLine(true)
+                textSize = 13f
+                setTextColor(WHITE)
+                setHintTextColor(MUTED)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = rounded(CARD, 14)
+                setText(monitorQuery)
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        monitorQuery = s?.toString().orEmpty()
+                        refreshMonitoringRows()
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+            }
+            content.addView(monitorSearch, params(7, 7))
+            val monitorFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf("All apps", "AI apps", "Selected").forEach { filterName ->
+                val chip = actionText(filterName) {
+                    monitorFilter = filterName
+                    render()
+                }
+                chip.textSize = 11f
+                chip.background = rounded(if (monitorFilter == filterName) TEAL_DARK else CARD, 18)
+                monitorFilters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply {
+                    marginEnd = dp(5)
+                })
+            }
+            content.addView(monitorFilters)
+            val monitorBulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            monitorBulk.addView(actionText("Select visible") {
+                monitored.addAll(visibleMonitoringApps().map { it.packageName })
+                prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+                render()
+            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+            monitorBulk.addView(actionText("Clear visible") {
+                monitored.removeAll(visibleMonitoringApps().map { it.packageName }.toSet())
+                prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+                render()
+            }, LinearLayout.LayoutParams(0, dp(38), 1f))
+            content.addView(monitorBulk, params(7, 2))
+            val monitorList = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                tag = "monitor_rows"
+            }
+            content.addView(monitorList, params(8, 0))
+            fillMonitoringRows(monitorList)
         }
-
 
         val error = prefsNow.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
         if (error.isNotBlank()) content.addView(info("Network monitor message", error, AMBER), params(8, 0))
