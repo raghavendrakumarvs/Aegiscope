@@ -1,0 +1,138 @@
+package com.aegiscope.android
+
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.VpnService
+import android.net.Uri
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class MonitorForwardingInstrumentedTest {
+    private val probePackage = "com.aegiscope.probe"
+    private val probeResults = Uri.parse("content://com.aegiscope.probe.results")
+
+    @Test
+    fun selectedAppKeepsDnsTcpUdpConnectivityAndStopReleasesVpnAcrossCycles() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val device = UiDevice.getInstance(instrumentation)
+        approveVpnIfNeeded(context, device)
+
+        val state = context.getSharedPreferences(OfflineVpnService.PREFS, Context.MODE_PRIVATE)
+        repeat(3) { cycle ->
+            val start = Intent(context, OfflineVpnService::class.java).apply {
+                action = OfflineVpnService.ACTION_START_MONITOR
+                putStringArrayListExtra(
+                    OfflineVpnService.EXTRA_MONITORED_PACKAGES,
+                    arrayListOf(probePackage)
+                )
+            }
+            context.startForegroundService(start)
+            assertTrue("Monitor did not become active in cycle $cycle", waitFor(25_000) {
+                state.getBoolean(OfflineVpnService.KEY_ACTIVE, false) &&
+                    state.getString(OfflineVpnService.KEY_MODE, "OFF") == "MONITOR"
+            })
+
+            val launch = context.packageManager.getLaunchIntentForPackage(probePackage)
+            requireNotNull(launch) { "Probe app is not installed in the emulator." }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            context.startActivity(launch)
+
+            val result = waitForProbe(context, 30_000)
+            assertEquals("DNS failed in cycle $cycle: $result", 1, result["dns"])
+            assertEquals("TCP failed in cycle $cycle: $result", 1, result["tcp"])
+            assertEquals("UDP failed in cycle $cycle: $result", 1, result["udp"])
+
+            context.startService(Intent(context, OfflineVpnService::class.java).apply {
+                action = OfflineVpnService.ACTION_STOP
+            })
+            assertTrue("Stop did not set OFF state in cycle $cycle", waitFor(20_000) {
+                !state.getBoolean(OfflineVpnService.KEY_ACTIVE, true) &&
+                    state.getString(OfflineVpnService.KEY_MODE, "MONITOR") == "OFF"
+            })
+            assertTrue("Android VPN network remained after Stop in cycle $cycle", waitFor(15_000) {
+                val manager = context.getSystemService(ConnectivityManager::class.java)
+                manager.allNetworks.none { network ->
+                    manager.getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            })
+
+            val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
+            assertTrue("Monitor diagnostics were not created", diagnostics.exists())
+            assertTrue("Stop completion was not recorded", diagnostics.readText().contains("vpn_stop=completed"))
+            val quietSize = waitForQuietFile(diagnostics, 2_000)
+            SystemClock.sleep(1_000)
+            assertEquals("Callbacks continued writing diagnostics after Stop in cycle $cycle",
+                quietSize, diagnostics.length())
+        }
+    }
+
+    private fun approveVpnIfNeeded(context: Context, device: UiDevice) {
+        val approval = VpnService.prepare(context) ?: return
+        context.startActivity(approval.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val button = device.wait(Until.findObject(By.text("OK")), 10_000)
+            ?: device.wait(Until.findObject(By.text("Allow")), 5_000)
+            ?: device.wait(Until.findObject(By.textContains("OK")), 5_000)
+        requireNotNull(button) { "VPN consent dialog did not expose an approval button." }.click()
+        device.waitForIdle()
+    }
+
+    private fun waitForProbe(context: Context, timeoutMs: Long): Map<String, Int> {
+        var last = emptyMap<String, Int>()
+        val complete = waitFor(timeoutMs) {
+            val cursor = context.contentResolver.query(probeResults, null, null, null, null)
+                ?: return@waitFor false
+            cursor.use {
+                if (!it.moveToFirst()) return@use
+                last = mapOf(
+                    "done" to it.getInt(it.getColumnIndexOrThrow("done")),
+                    "dns" to it.getInt(it.getColumnIndexOrThrow("dns")),
+                    "tcp" to it.getInt(it.getColumnIndexOrThrow("tcp")),
+                    "udp" to it.getInt(it.getColumnIndexOrThrow("udp"))
+                )
+            }
+            last["done"] == 1
+        }
+        assertTrue("Probe did not finish: $last", complete)
+        return last
+    }
+
+    private fun waitFor(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return true
+            SystemClock.sleep(100)
+        }
+        return condition()
+    }
+
+    private fun waitForQuietFile(file: File, quietForMs: Long): Long {
+        var lastSize = file.length()
+        var stableSince = SystemClock.elapsedRealtime()
+        val deadline = stableSince + 10_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(100)
+            val current = file.length()
+            if (current != lastSize) {
+                lastSize = current
+                stableSince = SystemClock.elapsedRealtime()
+            } else if (SystemClock.elapsedRealtime() - stableSince >= quietForMs) {
+                return current
+            }
+        }
+        return file.length()
+    }
+}
