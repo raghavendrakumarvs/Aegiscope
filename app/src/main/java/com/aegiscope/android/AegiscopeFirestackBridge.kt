@@ -150,7 +150,7 @@ class AegiscopeFirestackBridge(
         if (!callbacksActive) return Mark().apply {
             pidcsv = Backend.Exit
             this.cid = cid
-            this.uid = uid
+            this.uid = uid.toString()
         }
         val endpoint = parseEndpoint(dst)
         val uidValue = uid.takeIf { it >= 0 }
