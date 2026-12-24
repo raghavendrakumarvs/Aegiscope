@@ -1,90 +1,82 @@
 # Aegiscope
 
-**Android Application Intelligence & Privacy Firewall**
+**Aegiscope by 0sn1s.in**  
+**Created by Raghavendra Kumar VS**
 
-Aegiscope helps Android users understand what their installed applications may access, review sensitive permissions and powerful special access, and control selected applications' network connectivity through a local VPN-based firewall.
+A local-first Android application intelligence, privacy assessment and network protection app.
 
-> **Project status:** Early development / source recovery in progress. The first public repository commit establishes the project identity and technical direction. It is not yet a reproducible source release.
+## Capabilities in 1.1
 
-## Project goals
+### Application intelligence
+- Inventories installed applications using Android PackageManager.
+- Classifies applications into Known AI package, Probable AI, AI/ML components and Not identified.
+- Uses an exact-package catalogue, conservative app-name/package heuristics and exposed manifest component indicators.
+- Provides search and classification filters.
 
-- Identify known and probable AI applications using transparent, explainable evidence.
-- Audit declared and granted sensitive permissions separately from Android special access.
-- Explain privacy exposure without claiming that a permission proves data collection, surveillance, or transmission.
-- Provide user-controlled, per-application network blocking through Android's `VpnService`.
-- Keep application inventory and privacy assessment local to the device unless a future feature explicitly documents otherwise.
+### Privacy intelligence
+- Reviews selected sensitive permissions and distinguishes declared permissions from granted permissions.
+- Displays supported Android special-access indicators, including accessibility, notification access, usage access, overlays and all-files access where available.
+- Provides an explainable access-footprint indicator. This is not a malware verdict and does not prove that an app used a permission or transmitted data.
 
-## Core design principles
+### Per-app data usage
+- Displays Android-reported Wi-Fi and mobile data totals for an individual app over the last 30 days.
+- Requires the user to grant Usage Access in Android Settings.
+- Values may be delayed or rounded by Android. They show traffic volume attributed to an app, not destinations, payload contents or sensitive-data transmission.
 
-1. **Evidence over assumptions.** Distinguish verified package identity, heuristic matches, declared permissions, granted permissions, special access, and observed activity.
-2. **Explainable assessments.** Every classification or risk indicator should tell users which evidence produced it.
-3. **No false malware claims.** A privacy exposure score is not a malware verdict or proof of abuse.
-4. **Independent modules.** AI application identification, permission assessment, and network blocking are separate functions.
-5. **Local-first privacy.** Do not upload installed-app inventories or permission inventories by default.
-6. **User control.** Users decide which applications to restrict and can review Android settings.
+### Network protection
+- Lets the user select applications whose network traffic should be blocked.
+- Includes an explicitly confirmed emergency mode.
+- Uses Android VpnService as a local drop-only firewall. It does not forward traffic through a remote VPN server and does not currently provide passive connection monitoring, DNS inspection or IOC detection.
+- The firewall can interrupt connectivity for selected applications while active. It must not be treated as a safety-critical kill switch until physical-device validation is complete.
 
-## Planned modules
+## Product and privacy principles
+- Local-first operation; no account or cloud dependency is required for the implemented features.
+- No analytics or remote application-inventory upload in this build.
+- App classification is evidence-based and communicates uncertainty.
+- A permission grant is not treated as proof of access or data transmission.
+- Network blocking is opt-in and requires explicit user selection.
 
-| Module | Responsibility |
-|---|---|
-| AI application identification | Exact package records, publisher evidence, heuristic matches and confidence levels |
-| Permission auditor | Requested permissions and runtime grant states |
-| Special-access auditor | Accessibility, notification listener, usage access, overlay, all-files access and other supported capabilities |
-| Privacy exposure assessment | Context-aware, explainable indicators; not a malware score |
-| Local network firewall | User-selected application blocking through Android `VpnService` |
-| Reporting | On-device assessment summary and export |
+## Important limitations
+- Known AI classification is a package identifier match, not cryptographic publisher verification.
+- Probable AI classification is heuristic and can produce false positives or miss AI functionality embedded in an app.
+- Manifest ML indicators suggest a possible capability; they do not prove active use or establish that an app is an AI product.
+- Android permission, special-access and usage-statistics visibility varies by OS version and device manufacturer.
+- Data usage depends on Android's NetworkStats reporting and Usage Access permission.
+- The current VPN is a drop-only firewall, not a traffic-forwarding monitor. It does not inspect encrypted traffic or identify DNS queries.
+- The repository currently produces a debug APK. It is not a production-signed Play Store package.
 
-## Classification terminology
+## Technical baseline
+- Kotlin Android application with native Android views.
+- Android PackageManager, supported permission/AppOps/settings APIs and NetworkStatsManager.
+- Android VpnService for selected-application packet dropping.
+- SharedPreferences for selected-app and firewall state.
+- JUnit unit tests.
+- GitHub Actions runs unit tests, assembles a debug APK and publishes the APK with a SHA-256 checksum.
 
-- **Identified AI application:** exact package record supported by maintained identity evidence.
-- **Probable AI application:** heuristic indicators match, but identity or AI functionality is not verified.
-- **AI functionality unknown:** package metadata does not establish whether the app uses AI.
-- **Platform / developer component:** supporting SDK or platform software, not necessarily a user-facing AI app.
+## Build
 
-## Permission terminology
+Requirements: Java 17, Android SDK 35, Gradle 8.9.
 
-Aegiscope must distinguish:
+```bash
+gradle --no-daemon clean testDebugUnitTest assembleDebug
+```
 
-1. Permission declared by the application.
-2. Permission currently granted by Android.
-3. Special access enabled by the user.
-4. Resource access observed through an available Android signal.
+APK output:
 
-A granted permission does not prove that the application used it or transmitted the resulting data.
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
 
-## Network firewall scope
+The GitHub Actions artifact for this version is named `Aegiscope-1.1-debug`. It contains the installable debug APK and its SHA-256 checksum.
 
-The intended firewall is a local, drop-only application network control. It does not require a remote VPN server and is not intended to forward traffic to a third-party tunnel. VPN implementation details, protocol coverage, lifecycle handling, and blocking guarantees must be documented and tested before a release is described as reliable.
+## Validation and next development phase
 
-## Development baseline and source recovery
+Version 1.1 is the current feature baseline. Physical-device validation is still required, particularly for VPN lifecycle, selected and unselected app connectivity, IPv4/IPv6, DNS behaviour, revocation, OEM background restrictions and Usage Access reporting.
 
-The previously tested application was **AI Privacy Guard 1.0.2** (package `com.aiprivacyguard`, versionCode `9`). Its signed APK is a compiled artifact, not a complete editable Android Studio project.
+The planned 2.0 working base will introduce a proper VPN traffic-forwarding architecture, per-app network observation, visible DNS metadata where technically available, local IOC matching and in-app IOC feed updates. Those capabilities are not included in 1.1.
 
-An earlier prototype archive used the package `com.example.aiprivacyguard` and is not the 1.0.2 source baseline. Source recovery and comparison are therefore required before changes are made to production application code.
+## Privacy and security
+Do not submit personal device inventories, signing keys, passwords, API tokens or sensitive diagnostic output to public issues. Report security concerns privately to the repository maintainer.
 
-No claim is made that this initial repository commit contains the recovered 1.0.2 implementation.
-
-## Planned first development milestone
-
-**Aegiscope 1.0.3 — assessment and detection improvements**
-
-- Recover and preserve the 1.0.2 working baseline.
-- Review AI package identification accuracy and false positives.
-- Implement evidence-based permission and special-access auditing.
-- Introduce transparent privacy exposure indicators.
-- Preserve and regression-test the existing VPN firewall behaviour.
-- Add local reporting and project documentation.
-
-## Build and contribution status
-
-Build instructions, supported Android versions, test procedures, screenshots, and contribution guidance will be added once the recovered project structure and toolchain are verified.
-
-Until then, this repository is a project home and roadmap, not a release-ready source distribution.
-
-## Security and privacy reporting
-
-Please do not publish private device inventories, personal data, API keys, signing keys, passwords, or sensitive diagnostic output in issues. A security reporting process will be documented before a production release.
-
-## License
-
-No open-source license has been selected yet. Until a license is added, the source and documentation remain subject to applicable copyright law; do not assume they are available for reuse or redistribution.
+## Licence
+No open-source licence has been selected. Until one is added, do not assume the code is licensed for reuse or redistribution.

@@ -1,0 +1,714 @@
+package com.aegiscope.android
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.VpnService
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var scanner: AppScanner
+    private lateinit var content: LinearLayout
+    private lateinit var pageScroll: ScrollView
+    private lateinit var apps: List<AppInfo>
+    private val blocked = linkedSetOf<String>()
+    private val iconCache = HashMap<String, Drawable>()
+    private var tab = "Home"
+    private var query = ""
+    private var filter = "All"
+    private var protectQuery = ""
+    private var protectFilter = "All apps"
+    private var emergencyModeRequested = false
+    private val prefs by lazy { getSharedPreferences("aegiscope_settings", MODE_PRIVATE) }
+
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) startFirewall(emergencyModeRequested)
+        else toast("VPN permission was not granted.")
+        render()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = SURFACE
+        window.navigationBarColor = SURFACE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        scanner = AppScanner(this)
+        blocked.addAll(prefs.getStringSet("blocked_packages", emptySet()).orEmpty())
+        apps = scanner.scanInstalledApps()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            clipToPadding = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(0, bars.top, 0, 0)
+            insets
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(13)); setBackgroundColor(SURFACE)
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val logo = ImageView(this).apply { setImageResource(R.drawable.ic_aegiscope); scaleType = ImageView.ScaleType.FIT_CENTER }
+        brand.addView(logo, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(11) })
+        val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brandText.addView(label("AEGISCOPE", 20, TEAL, true))
+        brandText.addView(label("APPLICATION INTELLIGENCE  ·  PRIVACY  ·  PROTECTION", 9, MUTED, true))
+        brandText.addView(label("BY 0SN1S.IN", 9, TEAL, true))
+        brand.addView(brandText)
+        header.addView(brand)
+        root.addView(header)
+        pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        pageScroll.setOnScrollChangeListener { view: View, _, scrollY, _, _ ->
+            val scrollContainer = view as ScrollView
+            val child = scrollContainer.getChildAt(0) ?: return@setOnScrollChangeListener
+            if (scrollY + scrollContainer.height >= child.height - dp(180)) {
+                content.findViewWithTag<View>("load_more_rows")?.performClick()
+            }
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(16), dp(17), dp(25))
+        }
+        pageScroll.addView(content)
+        root.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4)); setBackgroundColor(SURFACE); tag = "bottom_nav"
+            minimumHeight = dp(76)
+        }
+        root.addView(nav)
+        setContentView(root)
+        val bottomNav = root.findViewWithTag<LinearLayout>("bottom_nav")
+        ViewCompat.setOnApplyWindowInsetsListener(bottomNav) { view, insets ->
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(dp(6), dp(4), dp(6), dp(4) + bottom)
+            insets
+        }
+        render()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Do not rescan hundreds of packages on every return to the foreground.
+        // Inventory refresh is explicit via the Rescan action in App Intelligence.
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        when (tab) { "Home" -> home(); "Apps" -> appInventory(); "Privacy" -> privacyOverview(); "Protect" -> protect(); "About" -> about(); else -> settings() }
+        val nav = (content.parent?.parent as? ViewGroup)?.findViewWithTag<LinearLayout>("bottom_nav") ?: return
+        nav.removeAllViews()
+        listOf("Home" to "⌂", "Apps" to "▦", "Privacy" to "◉", "Protect" to "⬡", "Settings" to "⚙").forEach { pair ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                background = rounded(if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL_DARK else Color.TRANSPARENT, 16)
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                minimumHeight = dp(66)
+                setOnClickListener { tab = pair.first; render() }
+            }
+            item.addView(label(pair.second, 21, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, true).apply { gravity = Gravity.CENTER })
+            item.addView(label(pair.first, 10, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings").apply { gravity = Gravity.CENTER; maxLines = 1 })
+            nav.addView(item, LinearLayout.LayoutParams(0, dp(66), 1f))
+        }
+    }
+
+    private fun home() {
+        val known = apps.count { it.aiStatus == AiStatus.IDENTIFIED }
+        val probable = apps.count { it.aiStatus == AiStatus.PROBABLE }
+        val sensitive = apps.count { it.grantedPermissions.isNotEmpty() || it.specialAccess.any { access -> access.enabled } }
+        content.addView(label("APPLICATION INTELLIGENCE.\nPRIVACY. CONTROL.", 25, WHITE, true))
+        content.addView(label("Understand what your apps may access, then review their permissions and network connectivity.", 14, MUTED))
+        val hero = card()
+        hero.addView(label("DEVICE OVERVIEW", 12, TEAL, true))
+        hero.addView(label(apps.size.toString(), 43, WHITE, true))
+        hero.addView(label("Applications discovered on this device", 13, MUTED))
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metric(metrics, "Known AI", known)
+        metric(metrics, "Probable AI", probable)
+        metric(metrics, "Apps with access", sensitive)
+        hero.addView(metrics)
+        primary(hero, "Explore application intelligence") { tab = "Apps"; render() }
+        secondary(hero, "Review privacy access") { tab = "Privacy"; render() }
+        content.addView(hero, params(14, 16))
+        content.addView(section("NETWORK PROTECTION"))
+        val on = active()
+        val status = card()
+        status.addView(label(if (on) "●  Network blocking active" else "○  VPN protection inactive", 18, if (on) TEAL else AMBER, true))
+        status.addView(label(if (on) "Aegiscope is blocking network traffic for selected applications." else "Select the applications you want to restrict in Network protection. Other apps are not selected for blocking.", 13, MUTED))
+        secondary(status, "Open network protection") { tab = "Protect"; render() }
+        content.addView(status)
+        content.addView(section("ABOUT THE ASSESSMENT"))
+        note("AI classification uses package records and heuristics; it does not verify publisher identity.")
+        note("A permission grant indicates capability, not proof of use or data transmission.")
+        note("Privacy access indicators are explanatory and are not malware verdicts.")
+    }
+
+    private fun metric(parent: LinearLayout, title: String, value: Int) {
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(9), dp(5), dp(9)); background = rounded(BG, 13) }
+        v.addView(label(value.toString(), 22, WHITE, true).apply { gravity = Gravity.CENTER })
+        v.addView(label(title, 10, MUTED).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+        parent.addView(v, LinearLayout.LayoutParams(0, dp(68), 1f).apply { marginEnd = dp(5) })
+    }
+
+    private fun appInventory() {
+        content.addView(label("YOUR APPS", 22, WHITE, true))
+        content.addView(row(label(apps.size.toString() + " applications discovered", 12, MUTED),
+            actionText("Rescan") { apps = scanner.scanInstalledApps(); render() }))
+        val search = EditText(this).apply {
+            hint = "Search apps or package names"; setSingleLine(true)
+            setTextColor(WHITE); setHintTextColor(MUTED); textSize = 14f
+            setPadding(dp(15), dp(12), dp(15), dp(12)); background = rounded(CARD, 16)
+            setText(query)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { query = s?.toString().orEmpty(); rows() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        content.addView(search, params(12, 12))
+        content.addView(section("FILTER APPLICATIONS"))
+        val filters = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        listOf("All", "AI apps", "Likely AI", "ML components", "Not identified").forEach { f ->
+            val chip = actionText(if (f == "ML components") "ML\nComponents" else f) { filter = f; render() }.apply {
+                textSize = 11f
+                maxLines = 2
+                minLines = if (f == "ML components") 2 else 1
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setLineSpacing(0f, 1f)
+                background = rounded(if (filter == f) TEAL_DARK else CARD, 14)
+            }
+            filters.addView(chip, LinearLayout.LayoutParams(dp(88), dp(50)).apply { marginEnd = dp(6) })
+        }
+        content.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(filters)
+        })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "app_rows" }
+        content.addView(list, params(12, 0))
+        fillRows(list)
+    }
+
+    private fun rows() {
+        val list = content.findViewWithTag<LinearLayout>("app_rows") ?: return
+        fillRows(list)
+    }
+
+    private fun fillRows(list: LinearLayout) {
+        list.removeAllViews()
+        val found = apps.filter {
+            (it.appName.contains(query, true) || it.packageName.contains(query, true)) &&
+            when (filter) {
+                "AI apps" -> it.aiStatus == AiStatus.IDENTIFIED
+                "Likely AI" -> it.aiStatus == AiStatus.PROBABLE
+                "ML components" -> it.aiStatus == AiStatus.ML_COMPONENTS
+                "Not identified" -> it.aiStatus == AiStatus.UNKNOWN
+                else -> true
+            }
+        }
+        list.addView(label(found.size.toString() + " RESULTS", 11, MUTED, true).apply { setPadding(0, dp(12), 0, dp(7)) })
+        addBatchedRows(list, found, 32, 8) { appInventoryCard(it) }
+        if (found.isEmpty()) list.addView(info("No matching applications", "Try a different search or classification filter.", MUTED))
+    }
+
+    private fun appInventoryCard(app: AppInfo): LinearLayout {
+        val item = card()
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(label(app.appName, 15, WHITE, true))
+        names.addView(label(app.packageName, 10, MUTED))
+        val tagLine = (when (app.aiStatus) { AiStatus.IDENTIFIED -> "KNOWN AI APP"; AiStatus.PROBABLE -> "PROBABLE AI"; AiStatus.ML_COMPONENTS -> "AI/ML COMPONENTS"; AiStatus.UNKNOWN -> "NOT IDENTIFIED" }) +
+            "  ·  " + (if (app.isSystemApp) "SYSTEM APP" else "USER APP")
+        names.addView(label(tagLine, 10, if (app.aiStatus == AiStatus.IDENTIFIED) TEAL else MUTED, true))
+        top.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("›", 24, TEAL, true))
+        item.addView(top)
+        item.addView(label(app.grantedPermissions.size.toString() + " sensitive permissions granted  ·  Exposure " + app.exposureScore + "/100", 11, MUTED).apply { setPadding(0, dp(8), 0, dp(3)) })
+        item.setOnClickListener { assess(app) }
+        return item
+    }
+
+    private fun appIcon(packageName: String): ImageView = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setPadding(dp(5), dp(5), dp(5), dp(5))
+        background = rounded(SURFACE, 13)
+        val cached = iconCache[packageName] ?: try {
+            packageManager.getApplicationIcon(packageName).also { iconCache[packageName] = it }
+        } catch (_: Exception) {
+            getDrawable(android.R.drawable.sym_def_app_icon)
+        }
+        setImageDrawable(cached?.constantState?.newDrawable(resources)?.mutate() ?: cached)
+    }
+
+    private fun assess(app: AppInfo) {
+        val perms = app.permissions.joinToString("\n") { (if (it.granted) "GRANTED" else "Not granted") + " · " + it.label }
+            .ifBlank { "No permissions in the current review list." }
+        val special = app.specialAccess.joinToString("\n") { (if (it.enabled) "ENABLED" else "Not enabled") + " · " + it.label }
+        AlertDialog.Builder(this).setTitle(app.appName).setMessage(
+            "Package: " + app.packageName + "\nType: " + (if (app.isSystemApp) "System app" else "User app") +
+            "\n\nAI classification: " + app.aiStatus.title + "\n" + app.aiEvidence +
+            "\n\nExposure indicator: " + app.exposureScore + "/100 (" + app.exposureLevel.title + ")" +
+            "\nNot a malware verdict. A grant does not prove use or transmission.\n\nSensitive permissions:\n" + perms +
+            "\n\nSpecial access:\n" + special
+        ).setPositiveButton("Data usage") { _, _ -> showAppDataUsage(app) }
+            .setNeutralButton("Android app settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = Uri.fromParts("package", app.packageName, null) })
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showAppDataUsage(app: AppInfo) {
+        if (!AppDataUsageReader.hasUsageAccess(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Usage Access required")
+                .setMessage("Allow Aegiscope to access usage data in Android Settings. This lets it read OS-reported per-app Wi-Fi and mobile data totals for the last 30 days.")
+                .setPositiveButton("Open Usage Access settings") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    catch (_: Exception) { toast("Usage Access settings are unavailable on this device.") }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Data usage · " + app.appName)
+            .setMessage("Reading Android network statistics for the last 30 days…")
+            .setPositiveButton("Close", null)
+            .create()
+        dialog.show()
+        val end = System.currentTimeMillis()
+        val start = end - 30L * 24L * 60L * 60L * 1000L
+        Thread {
+            val usage = AppDataUsageReader.read(this, app.packageName, start, end)
+            runOnUiThread {
+                if (!isFinishing && dialog.isShowing) {
+                    val wifi = usage?.wifiBytes?.let { AppDataUsageReader.formatBytes(it) } ?: "Unavailable"
+                    val mobile = usage?.mobileBytes?.let { AppDataUsageReader.formatBytes(it) } ?: "Unavailable"
+                    dialog.setMessage(
+                        "Period: Last 30 days\n\nWi-Fi data: $wifi\nMobile data: $mobile\n\n" +
+                        "Source: Android NetworkStats. Values may be delayed or rounded by Android and are not real-time. " +
+                        "They show traffic volume attributed to this app, not destination, content, or whether sensitive information was transmitted."
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun privacyOverview() {
+        val withPermissions = apps.count { it.grantedPermissions.isNotEmpty() }
+        val withSpecial = apps.count { app -> app.enabledSpecialAccess.isNotEmpty() }
+        val elevated = apps.count { it.exposureScore >= 40 }
+        content.addView(label("PRIVACY INTELLIGENCE", 22, WHITE, true))
+        content.addView(label("Understand the access requested and currently granted to installed applications.", 13, MUTED))
+        val summary = card()
+        summary.addView(label("ACCESS OVERVIEW", 12, TEAL, true))
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        metric(metrics, "Apps · permissions", withPermissions)
+        metric(metrics, "Apps · special access", withSpecial)
+        metric(metrics, "Elevated apps", elevated)
+        summary.addView(metrics)
+        content.addView(summary, params(12, 12))
+        content.addView(section("HOW TO INTERPRET THIS"))
+        note("Declared permissions describe requested capabilities. Granted permissions indicate current Android grant state.")
+        note("Special access is assessed separately and may vary by Android version and device manufacturer.")
+        note("The access-footprint score is an explainable indicator, not a malware verdict or evidence of data collection.")
+        content.addView(section("APPLICATION ACCESS REVIEW"))
+        val search = EditText(this).apply {
+            hint = "Search applications"; setSingleLine(true); textSize = 13f
+            setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(CARD, 14)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { 
+                    val list = content.findViewWithTag<LinearLayout>("privacy_rows") ?: return
+                    fillPrivacyRows(list, s?.toString().orEmpty())
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        content.addView(search, params(8, 8))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "privacy_rows" }
+        content.addView(list)
+        fillPrivacyRows(list, "")
+    }
+
+    private fun fillPrivacyRows(list: LinearLayout, query: String) {
+        list.removeAllViews()
+        val found = apps.filter { app ->
+            (app.appName.contains(query, true) || app.packageName.contains(query, true)) &&
+            (app.grantedPermissions.isNotEmpty() || app.enabledSpecialAccess.isNotEmpty())
+        }.sortedByDescending { it.exposureScore }
+        list.addView(label("${found.size} APPLICATIONS WITH SENSITIVE ACCESS", 10, MUTED, true).apply { setPadding(0, dp(7), 0, dp(7)) })
+        addBatchedRows(list, found, 28, 6) { app ->
+            val item = card()
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) })
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            details.addView(label(app.appName, 14, WHITE, true))
+            details.addView(label("${app.grantedPermissions.size} granted · ${app.enabledSpecialAccess.size} special access", 10, MUTED))
+            line.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+            line.addView(label("${app.exposureScore}/100  ›", 11, if (app.exposureScore >= 40) AMBER else TEAL, true))
+            item.addView(line)
+            item.setOnClickListener { assess(app) }
+            item
+        }
+        if (found.isEmpty()) list.addView(info("No matching access findings", "Try another search. Applications without reviewed sensitive access are not listed here.", MUTED))
+    }
+
+    private fun protect() {
+        content.addView(label("NETWORK PROTECTION", 22, WHITE, true))
+        val on = active()
+        val emergencyOn = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getBoolean(OfflineVpnService.KEY_EMERGENCY, false)
+        val status = card()
+        status.addView(label(if (emergencyOn) "◈  EMERGENCY BLOCK-ALL" else "◈  SELECTIVE NETWORK BLOCKING", 12, if (emergencyOn) AMBER else TEAL, true))
+        status.addView(label(if (!on) "VPN protection is inactive" else if (emergencyOn) "Emergency mode is active" else "Selective protection is active", 20, if (on) TEAL else AMBER, true))
+        status.addView(label(if (emergencyOn) "All application network traffic is being routed into the local tunnel and discarded. Stop protection below to restore connectivity." else "Block network access for selected applications using a local VPN. Other apps can continue using the internet normally.", 13, MUTED))
+        content.addView(status, params(8, 10))
+        content.addView(info("Important", "Selective mode blocks only selected apps. Emergency mode routes all other device applications into the local tunnel and drops their traffic. Neither mode prevents local data access.", AMBER), params(0, 14))
+        val emergency = card()
+        emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
+        emergency.addView(label("Block network access for all applications", 15, WHITE, true))
+        emergency.addView(label("This can interrupt internet access across the device, including messaging, browsing and background services. Aegiscope itself remains available to stop protection.", 12, MUTED))
+        secondary(emergency, "Activate emergency block-all") { confirmEmergencyMode() }
+        content.addView(emergency, params(0, 14))
+        content.addView(row(label("SELECT APPS TO BLOCK", 12, TEAL, true),
+            label(blocked.size.toString() + " selected", 12, MUTED, true)))
+        content.addView(label("Choose the apps whose network connectivity you want Aegiscope to restrict.", 12, MUTED))
+        val search = EditText(this).apply {
+            hint = "Find an app to block"; setSingleLine(true); textSize = 13f
+            setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(CARD, 14); setText(protectQuery)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { protectQuery = s?.toString().orEmpty(); refreshProtectionRows() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        content.addView(search, params(10, 8))
+        val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("All apps", "AI apps", "Selected").forEach { f ->
+            val chip = actionText(f) { protectFilter = f; render() }
+            chip.textSize = 11f
+            chip.background = rounded(if (protectFilter == f) TEAL_DARK else CARD, 18)
+            filters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply { marginEnd = dp(5) })
+        }
+        content.addView(filters)
+        val bulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bulk.addView(actionText("Select visible") {
+            blocked.addAll(visibleProtectionApps().map { it.packageName })
+            prefs.edit().putStringSet("blocked_packages", blocked.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+        bulk.addView(actionText("Clear visible") {
+            blocked.removeAll(visibleProtectionApps().map { it.packageName }.toSet())
+            prefs.edit().putStringSet("blocked_packages", blocked.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        content.addView(bulk, params(7, 2))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
+        content.addView(list, params(10, 0))
+        fillProtectionRows(list)
+        val mode = card()
+        mode.addView(label("BLOCKING MODE", 12, TEAL, true))
+        mode.addView(label("Selected applications only", 15, WHITE, true))
+        mode.addView(label("Only the applications selected above are routed into the local VPN tunnel. Other applications are not added to the tunnel.", 12, MUTED))
+        content.addView(mode, params(12, 10))
+        val start = primary(content, if (on) "Apply selected app rules" else "Start network blocking") { prepareFirewall() }
+        start.isEnabled = blocked.isNotEmpty()
+        secondary(content, "Stop network blocking") { stopFirewall() }
+        val error = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
+        if (error.isNotBlank()) content.addView(info("Firewall message", error, AMBER), params(8, 0))
+    }
+
+    /**
+     * Render large inventories in small chunks so switching tabs does not synchronously
+     * inflate hundreds of views and load hundreds of package icons in one UI frame.
+     */
+    private fun <T> addBatchedRows(
+        list: LinearLayout,
+        items: List<T>,
+        batchSize: Int,
+        spacing: Int,
+        createRow: (T) -> View
+    ) {
+        var index = 0
+        fun appendNext() {
+            val end = minOf(index + batchSize, items.size)
+            while (index < end) {
+                list.addView(createRow(items[index]), params(0, spacing))
+                index++
+            }
+            if (index < items.size) {
+                val remaining = items.size - index
+                list.addView(actionText("Load next ${minOf(batchSize, remaining)} applications") {
+                    list.removeViewAt(list.childCount - 1)
+                    appendNext()
+                }.apply { tag = "load_more_rows" }, params(0, spacing))
+            }
+        }
+        appendNext()
+    }
+
+    private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
+        (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
+        when (protectFilter) {
+            "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
+            "Selected" -> app.packageName in blocked
+            else -> true
+        }
+    }
+
+    private fun refreshProtectionRows() {
+        val list = content.findViewWithTag<LinearLayout>("protect_rows") ?: return
+        fillProtectionRows(list)
+    }
+
+    private fun fillProtectionRows(list: LinearLayout) {
+        list.removeAllViews()
+        val found = apps.filter { app ->
+            (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
+            when (protectFilter) {
+                "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
+                "Selected" -> app.packageName in blocked
+                else -> true
+            }
+        }.sortedWith(compareByDescending<AppInfo> { it.packageName in blocked }.thenBy { it.appName.lowercase() })
+        list.addView(label(found.size.toString() + " APPLICATIONS", 10, MUTED, true).apply { setPadding(0, dp(5), 0, dp(6)) })
+        addBatchedRows(list, found, 32, 5) { app ->
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(7), dp(8), dp(7)); background = rounded(CARD, 14)
+            }
+            line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(39), dp(39)).apply { marginEnd = dp(10) })
+            val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            names.addView(label(app.appName, 13, WHITE, true))
+            names.addView(label(app.packageName, 9, MUTED))
+            line.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+            val sw = Switch(this).apply {
+                isChecked = app.packageName in blocked
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) blocked.add(app.packageName) else blocked.remove(app.packageName)
+                    prefs.edit().putStringSet("blocked_packages", blocked.toSet()).apply()
+                    render()
+                }
+            }
+            line.addView(sw)
+            line
+        }
+        if (found.isEmpty()) list.addView(info("No applications found", "Change the search text or filter.", MUTED))
+    }
+
+    private fun settings() {
+        content.addView(label("SETTINGS", 22, WHITE, true))
+        content.addView(section("PREFERENCES & DEVICE"))
+        settingCard("⌕", "Scan settings", "Refresh installed-app inventory and privacy findings") {
+            apps = scanner.scanInstalledApps(); toast("Application inventory refreshed."); render()
+        }
+        settingCard("◉", "Privacy intelligence", "Review app permissions and special access") { tab = "Privacy"; render() }
+        settingCard("◉", "Android privacy shortcuts", "Open Android privacy and permission controls") {
+            try { startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } catch (_: Exception) { toast("Android privacy settings unavailable.") }
+        }
+        settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
+            tab = "Protect"; render()
+        }
+        content.addView(section("INFORMATION"))
+        settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
+            tab = "About"; render()
+        }
+        content.addView(label("Your application inventory and assessment are processed locally in this build. No analytics or remote inventory upload.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+    }
+
+    private fun about() {
+        val aboutHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        aboutHeader.addView(
+            actionText("‹  Settings") { tab = "Settings"; render() },
+            LinearLayout.LayoutParams(-2, -2)
+        )
+        aboutHeader.addView(
+            label("ABOUT", 12, TEAL, true).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        content.addView(aboutHeader)
+        val about = card()
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_aegiscope)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        about.addView(logo, LinearLayout.LayoutParams(dp(94), dp(94)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) })
+        about.addView(label("Aegiscope", 24, WHITE, true).apply { gravity = Gravity.CENTER })
+        about.addView(label("by 0sn1s.in", 13, TEAL, true).apply { gravity = Gravity.CENTER })
+        about.addView(label("Version " + BuildConfig.VERSION_NAME, 14, TEAL, true).apply { gravity = Gravity.CENTER })
+        about.addView(label("Created by Raghavendra Kumar VS", 14, WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
+        about.addView(label("Application intelligence · Privacy · Network protection", 13, MUTED).apply { gravity = Gravity.CENTER })
+        content.addView(about, params(14, 14))
+        content.addView(section("WHAT AEGISCOPE DOES"))
+        note("Reviews installed applications and their declared sensitive permissions.")
+        note("Separates known AI package matches, probable app-name signals, and AI/ML SDK indicators exposed in app manifest components or metadata.")
+        note("Shows special-access indicators and an explainable access-footprint score.")
+        note("Provides selected-app network blocking through Android's local VPN interface.")
+        content.addView(section("IMPORTANT LIMITATIONS"))
+        note("AI classification is evidence-based but incomplete. Manifest SDK indicators do not prove active use, and package matches do not verify publisher signatures.")
+        note("Per-app Wi-Fi and mobile data totals are available for the last 30 days when Android Usage Access is granted. Android may delay or round these statistics.")
+        note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
+        note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
+    }
+
+    private fun settingCard(symbol: String, title: String, description: String, click: () -> Unit) {
+        val item = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12)); background = rounded(CARD, 16)
+            setOnClickListener { click() }
+        }
+        val icon = label(symbol, 21, TEAL, true).apply { gravity = Gravity.CENTER }
+        item.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+        val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(label(title, 14, WHITE, true))
+        text.addView(label(description, 11, MUTED))
+        item.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        item.addView(label("›", 22, TEAL, true))
+        content.addView(item, params(0, 8))
+    }
+
+    private fun prepareFirewall() {
+        if (blocked.isEmpty()) { toast("Select at least one application."); return }
+        emergencyModeRequested = false
+        requestVpnPermissionOrStart()
+    }
+
+    private fun confirmEmergencyMode() {
+        AlertDialog.Builder(this)
+            .setTitle("Activate emergency block-all?")
+            .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. Keep Aegiscope open so you can stop the mode. Continue?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Block all apps") { _, _ ->
+                emergencyModeRequested = true
+                requestVpnPermissionOrStart()
+            }.show()
+    }
+
+    private fun requestVpnPermissionOrStart() {
+        val intent = VpnService.prepare(this)
+        if (intent != null) vpnPermission.launch(intent) else startFirewall(emergencyModeRequested)
+    }
+
+    private fun startFirewall(emergency: Boolean = false) {
+        val intent = Intent(this, OfflineVpnService::class.java).apply {
+            action = OfflineVpnService.ACTION_START
+            putStringArrayListExtra(OfflineVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(blocked))
+            putExtra(OfflineVpnService.EXTRA_EMERGENCY_MODE, emergency)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent) else startService(intent)
+            toast("Firewall start requested. Status updates after Android establishes the tunnel.")
+        } catch (e: Exception) { toast("Unable to start firewall: " + e.message) }
+        content.postDelayed({ render() }, 1200)
+    }
+
+    private fun stopFirewall() {
+        startService(Intent(this, OfflineVpnService::class.java).apply { action = OfflineVpnService.ACTION_STOP })
+        toast("Firewall stop requested.")
+        content.postDelayed({ render() }, 600)
+    }
+
+    private fun active() = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getBoolean(OfflineVpnService.KEY_ACTIVE, false)
+    private fun aiLabel(app: AppInfo) = when (app.aiStatus) {
+        AiStatus.IDENTIFIED -> "KNOWN AI PACKAGE"
+        AiStatus.PROBABLE -> "PROBABLE AI"
+        AiStatus.ML_COMPONENTS -> "AI/ML COMPONENTS DETECTED"
+        AiStatus.UNKNOWN -> "AI NOT IDENTIFIED"
+    }
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(14)); background = rounded(CARD, 18)
+    }
+    private fun info(title: String, description: String, accent: Int) = card().apply {
+        addView(label(title, 15, accent, true)); addView(label(description, 13, MUTED))
+    }
+    private fun section(s: String) = label(s, 12, TEAL, true).apply { setPadding(0, dp(14), 0, dp(8)) }
+    private fun note(s: String) { content.addView(label("•  " + s, 13, MUTED).apply { setPadding(0, dp(5), 0, dp(5)) }) }
+    private fun label(s: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size.toFloat(); setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, dp(2), 0, dp(2))
+    }
+    private fun row(a: View, b: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(a, LinearLayout.LayoutParams(0, -2, 1f)); addView(b)
+    }
+    private fun primary(parent: LinearLayout, text: String, click: () -> Unit): TextView {
+        val v = label(text, 14, BG, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = rounded(TEAL, 15); setOnClickListener { click() }
+        }
+        parent.addView(v, params(10, 4)); return v
+    }
+    private fun secondary(parent: LinearLayout, text: String, click: () -> Unit): TextView {
+        val v = label(text, 13, TEAL, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(BG, 13); setOnClickListener { click() }
+        }
+        parent.addView(v, params(7, 4)); return v
+    }
+    private fun actionText(text: String, click: () -> Unit) = label(text, 12, TEAL, true).apply {
+        gravity = Gravity.CENTER; setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(CARD, 11); setOnClickListener { click() }
+    }
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+    private fun params(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top); bottomMargin = dp(bottom) }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private val BG = Color.rgb(10, 18, 29)
+        private val SURFACE = Color.rgb(17, 30, 45)
+        private val CARD = Color.rgb(27, 46, 66)
+        private val TEAL = Color.rgb(91, 222, 211)
+        private val TEAL_DARK = Color.rgb(19, 74, 76)
+        private val AMBER = Color.rgb(242, 181, 87)
+        private val MUTED = Color.rgb(166, 184, 199)
+        private val WHITE = Color.rgb(239, 245, 250)
+    }
+}
