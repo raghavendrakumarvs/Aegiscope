@@ -1038,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
             tab = "About"; render()
         }
-        content.addView(label("Your application inventory and assessment are processed locally in this build. No analytics or remote inventory upload.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+        content.addView(label("Internet is used to download IOC feed updates. Providers may receive standard connection metadata such as your public IP address, request time and client information exposed by the connection. Aegiscope does not upload your app inventory, observed traffic, DNS queries, destination IPs, IOC matches or device activity. No analytics, advertising trackers or telemetry.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
     }
 
 
@@ -1049,7 +1049,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(header)
         content.addView(label("IOC FEED MANAGER", 22, WHITE, true), params(12, 0))
-        content.addView(label("Aegiscope downloads community threat indicators directly to this device. Network observations are never uploaded to feed providers.", 13, MUTED))
+        content.addView(label("Internet access is used to download and update threat-intelligence feeds. Feed providers may receive standard connection metadata, including your public IP address, request time and client information exposed by the connection. Aegiscope does not upload monitored traffic or device intelligence.", 13, MUTED))
         val (count, statuses) = runCatching {
             IocDatabase(this).use { db -> db.loadActiveIndicators().size to db.feedStatuses() }
         }.getOrElse { 0 to emptyList() }
@@ -1116,6 +1116,11 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(label("CSV import remains available for researchers, but it is not required for normal feed operation.", 11, MUTED))
 
+        content.addView(section("INTERNET USE & PRIVACY"))
+        note("An internet connection is required only to download or update supported IOC feeds. Application intelligence, privacy assessment, network monitoring, matching against already downloaded indicators and network protection run locally.")
+        note("Feed providers may receive standard connection metadata such as your public IP address, request time and client information exposed by the connection. The exact metadata depends on the network and HTTP client behaviour.")
+        note("Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, IOC matches or device activity to Aegiscope or feed-provider servers.")
+        note("Aegiscope has no remote VPN server and does not use analytics, advertising trackers or telemetry.")
         content.addView(section("DATA AND USAGE NOTES"))
         note("Only supported exact-match domain, IPv4 and IPv6 indicators are imported. URL paths, hashes and IP:port combinations are not matched by the current network monitor.")
         note("ThreatFox API requests retrieve its rolling seven-day IOC window; locally merged indicators retain their source expiry window.")
@@ -1236,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
         note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
-        note("Threat intelligence is downloaded from ThreatFox and URLhaus community feeds into a local IOC database. A personal abuse.ch Auth-Key is required; background refresh is scheduled every six hours when Android permits.")
+        note("Threat intelligence is downloaded from ThreatFox and URLhaus community feeds into a local IOC database. A personal abuse.ch Auth-Key is required; background refresh is scheduled every six hours when Android permits. Feed requests expose ordinary connection metadata to the providers, but do not include monitored traffic or device intelligence.")
         note("ThreatFox is operated by abuse.ch. URLhaus is operated by abuse.ch in partnership with Spamhaus. Aegiscope acknowledges these community contributions; see Intelligence > Threat Intelligence & IOC Feeds for source links and terms.")
         note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
         note("ThreatFox and URLhaus community API use is subject to provider fair-use and commercial-use terms. Feed credentials belong to the user and are encrypted using Android Keystore.")
