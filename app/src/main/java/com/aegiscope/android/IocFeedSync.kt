@@ -215,7 +215,20 @@ object IocFeedSync {
             mapOf("Accept" to "text/plain")
         )
         val now = System.currentTimeMillis() / 1000
-        val indicators = String(bytes, StandardCharsets.UTF_8).lineSequence()
+        val feedText = String(bytes, StandardCharsets.UTF_8)
+        val publishedText = feedText.lineSequence()
+            .firstOrNull { it.contains("Last updated:", ignoreCase = true) }
+            ?.substringAfter("Last updated:", "")
+            ?.trim()
+            ?.removeSuffix("UTC")
+            ?.trim()
+        val publishedAt = publishedText?.let { parseUtc(it) }
+            ?: throw IllegalStateException("Feodo Tracker feed is missing a valid last-updated timestamp.")
+        require(publishedAt <= now + TimeUnit.HOURS.toSeconds(1) &&
+            now - publishedAt <= TimeUnit.DAYS.toSeconds(30)) {
+            "Feodo Tracker feed is older than 30 days; stale indicators were not refreshed."
+        }
+        val indicators = feedText.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .mapNotNull { raw ->
@@ -494,7 +507,7 @@ class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Wor
     override fun doWork(): Result {
         return try {
             val summary = IocFeedSync.run(applicationContext, IocCredentialStore.readKey(applicationContext))
-            if (summary.successfulFeeds > 0 && summary.failedFeeds == 0) Result.success() else Result.retry()
+            if (summary.successfulFeeds > 0) Result.success() else Result.retry()
         } catch (_: Exception) {
             Result.retry()
         }
