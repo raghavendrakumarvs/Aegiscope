@@ -28,6 +28,7 @@ data class IndicatorMatch(
  */
 class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
     private val domains = HashMap<String, ThreatIndicator>()
+    private val certPolskaDomains = HashMap<String, ThreatIndicator>()
     private val ips = HashMap<String, ThreatIndicator>()
     private val ipv4Ranges = ArrayList<Pair<ByteArray, Pair<Int, ThreatIndicator>>>()
     private val ipv6Ranges = ArrayList<Pair<ByteArray, Pair<Int, ThreatIndicator>>>()
@@ -36,7 +37,10 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
         indicators.forEach { indicator ->
             val normalized = normalize(indicator.type, indicator.value) ?: return@forEach
             when (indicator.type) {
-                IndicatorType.DOMAIN -> domains[normalized] = indicator
+                IndicatorType.DOMAIN -> {
+                    domains[normalized] = indicator
+                    if (indicator.category == "cert-pl-warning-list") certPolskaDomains[normalized] = indicator
+                }
                 IndicatorType.IPV4, IndicatorType.IPV6 -> {
                     if ('/' in normalized) {
                         val address = normalized.substringBefore('/')
@@ -56,8 +60,8 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
             val labels = normalized.split('.')
             (1 until labels.size).asSequence()
                 .map { labels.drop(it).joinToString(".") }
-                .mapNotNull { domains[it] }
-                .firstOrNull { it.category == "cert-pl-warning-list" }
+                .mapNotNull { certPolskaDomains[it] }
+                .firstOrNull()
         } ?: return null
         if (indicator.expiresAtEpochSeconds?.let { it <= nowEpochSeconds } == true) return null
         return IndicatorMatch(indicator, normalized)
