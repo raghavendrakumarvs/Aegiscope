@@ -23,6 +23,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -56,6 +57,21 @@ class MainActivity : AppCompatActivity() {
 
     private val iocCsvPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importIocCsv(uri)
+    }
+
+    private val monitorDiagnosticsExporter = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            try {
+                val source = File(filesDir, MonitorDiagnostics.FILE_NAME)
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    if (source.exists()) source.inputStream().use { input -> input.copyTo(output) }
+                    else output.write("Aegiscope monitor diagnostics: no events recorded yet.\n".toByteArray())
+                } ?: throw IllegalStateException("Unable to open the selected export destination.")
+                toast("Local monitor diagnostics exported.")
+            } catch (error: Exception) {
+                toast("Unable to export diagnostics: ${error.message ?: "file error"}")
+            }
+        }
     }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -1050,6 +1066,9 @@ class MainActivity : AppCompatActivity() {
         }
         settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
             tab = "Protect"; render()
+        }
+        settingCard("≋", "Export monitor diagnostics", "Save local VPN forwarding and Stop lifecycle events for troubleshooting") {
+            monitorDiagnosticsExporter.launch("Aegiscope-monitor-diagnostics.txt")
         }
         content.addView(section("INFORMATION"))
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
