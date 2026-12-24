@@ -139,8 +139,8 @@ object IocFeedSync {
             val now = System.currentTimeMillis() / 1000
             if (now - spamhausLastSuccess >= TimeUnit.HOURS.toSeconds(24)) {
                 execute("spamhaus-drop") {
-                    val indicators = fetchSpamhausDrop()
-                    database.replaceFeed("spamhaus-drop", indicators, "DROPv4+DROPv6")
+                    val (indicators, sourceRevision) = fetchSpamhausDrop()
+                    database.replaceFeed("spamhaus-drop", indicators, sourceRevision)
                 }
             } else {
                 details += "Spamhaus DROP: daily refresh interval not yet due"
@@ -190,9 +190,10 @@ object IocFeedSync {
         return indicators
     }
 
-    internal fun fetchSpamhausDrop(): List<ThreatIndicator> {
+    internal fun fetchSpamhausDrop(): Pair<List<ThreatIndicator>, String> {
         val now = System.currentTimeMillis() / 1000
         val indicators = ArrayList<ThreatIndicator>()
+        val sourceMetadata = ArrayList<String>()
         listOf(
             "https://www.spamhaus.org/drop/drop_v4.json" to IndicatorType.IPV4,
             "https://www.spamhaus.org/drop/drop_v6.json" to IndicatorType.IPV6
@@ -208,6 +209,12 @@ object IocFeedSync {
                     if (!candidate.startsWith("{")) null else runCatching { JSONObject(candidate) }.getOrNull()
                 }.toList()
             }
+            val metadata = objects.lastOrNull()
+            val copyright = metadata?.optString("copyright").orEmpty().trim()
+            val sourceTimestamp = metadata?.optString("timestamp").orEmpty().trim()
+            require(copyright.isNotBlank()) { "Spamhaus DROP response did not include its required attribution text." }
+            sourceMetadata += listOf(type.name, "timestamp=$sourceTimestamp", "copyright=$copyright").joinToString("; ")
+
             objects.forEach objectLoop@{ item ->
                 val raw = item.optString("cidr").trim()
                 if (raw.isBlank()) return@objectLoop
@@ -226,7 +233,8 @@ object IocFeedSync {
             }
         }
         require(indicators.isNotEmpty()) { "Spamhaus DROP returned no valid CIDR ranges; previous data was retained." }
-        return indicators.distinctBy { it.type to it.value }
+        val revision = "Downloaded=$now; " + sourceMetadata.joinToString(" | ")
+        return indicators.distinctBy { it.type to it.value } to revision
     }
 
     internal fun fetchThreatFox(apiKey: String): List<ThreatIndicator> {
