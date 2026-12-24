@@ -66,6 +66,17 @@ class NetworkParsingTest {
         assertEquals(60L, parsed.answers.single().ttlSeconds)
     }
 
+    @Test fun parsesDnsWithNonZeroPacketOffsetAndRelativeCompressionPointers() {
+        val prefixed = byteArrayOf(9, 9, 9) + hex(
+            "123481800001000100000000" +
+            "076578616d706c6503636f6d0000010001" +
+            "c00c000100010000003c0004c0000201"
+        )
+        val parsed = DnsWireParser.parse(prefixed, 3, prefixed.size - 3)!!
+        assertEquals("example.com", parsed.questions.single().name)
+        assertEquals("192.0.2.1", parsed.answers.single().value)
+    }
+
     @Test fun parsesDnsQueryAndRejectsPointerLoop() {
         val parsed = DnsWireParser.parse(dnsQuery)!!
         assertFalse(parsed.isResponse)
