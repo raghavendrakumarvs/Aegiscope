@@ -107,6 +107,22 @@ class NetworkParsingTest {
         assertEquals(IndicatorType.IPV6, matcher.matchIp("2001:db8:0:0:0:0:0:1")?.indicator?.type)
     }
 
+    @Test fun certPolskaDomainIndicatorsMatchOnlyTheListedDomainAndItsSubdomains() {
+        val matcher = LocalIocMatcher(listOf(
+            ThreatIndicator(
+                IndicatorType.DOMAIN,
+                "login-example.test",
+                category = "cert-pl-warning-list",
+                source = "CERT Polska / NASK Warning List"
+            )
+        ))
+        assertNotNull(matcher.matchDomain("login-example.test"))
+        assertNotNull(matcher.matchDomain("secure.login-example.test"))
+        assertNotNull(matcher.matchDomain("a.b.login-example.test"))
+        assertNull(matcher.matchDomain("example.test"))
+        assertNull(matcher.matchDomain("notlogin-example.test"))
+    }
+
     @Test fun matchesIpv4AndIpv6CidrRangesLocally() {
         val matcher = LocalIocMatcher(listOf(
             ThreatIndicator(IndicatorType.IPV4, "192.0.2.129/24", category = "network-range", source = "Spamhaus DROP"),
