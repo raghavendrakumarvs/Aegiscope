@@ -257,8 +257,9 @@ class OfflineVpnService : VpnService() {
             val stat = statMethod.invoke(tunnel) ?: return "firestack_stat=null"
             fun read(target: Any?, names: Set<String>): Any? {
                 if (target == null) return null
-                val getter = target.javaClass.methods.firstOrNull {
-                    it.parameterCount == 0 && names.any { name -> it.name.equals(name, ignoreCase = true) }
+                val getter = target.javaClass.methods.firstOrNull { method ->
+                    method.parameterCount == 0 &&
+                        names.any { name -> method.name.equals(name, ignoreCase = true) }
                 } ?: return null
                 return getter.invoke(target)
             }
