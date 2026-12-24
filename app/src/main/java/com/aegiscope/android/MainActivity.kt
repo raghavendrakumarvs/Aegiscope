@@ -536,6 +536,9 @@ class MainActivity : AppCompatActivity() {
         content.addView(bulk, params(7, 2))
         val startBlock = primary(content, if (mode == "FIREWALL") "Apply selected app block rules" else "Block selected apps") { prepareFirewall() }
         startBlock.isEnabled = blocked.isNotEmpty()
+        if (on && mode == "FIREWALL") {
+            secondary(content, if (emergencyOn) "Stop emergency block-all" else "Stop network blocking") { stopFirewall() }
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
         content.addView(list, params(10, 0))
         fillProtectionRows(list)
