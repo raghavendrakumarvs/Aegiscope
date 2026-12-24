@@ -83,7 +83,7 @@ class OfflineVpnService : VpnService() {
 
             val accepted = linkedSetOf<String>()
             if (!emergency) {
-                requestedPackages.distinct().forEach { packageName ->
+                requestedPackages.distinct().filter { it != this.packageName }.forEach { packageName ->
                     try {
                         builder.addAllowedApplication(packageName)
                         accepted.add(packageName)
@@ -138,7 +138,7 @@ class OfflineVpnService : VpnService() {
                 .addDnsServer(IPV6_TUN_DNS)
 
             val accepted = linkedSetOf<String>()
-            requestedPackages.distinct().forEach { packageName ->
+            requestedPackages.distinct().filter { it != this.packageName }.forEach { packageName ->
                 try {
                     builder.addAllowedApplication(packageName)
                     accepted.add(packageName)
