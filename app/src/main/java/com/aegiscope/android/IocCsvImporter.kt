@@ -18,7 +18,9 @@ object IocCsvImporter {
         val rows = parseRows(csv)
         require(rows.isNotEmpty()) { "CSV file has no header." }
 
-        val headers = rows.first().map { it.trim().lowercase() }
+        val headers = rows.first().mapIndexed { index, header ->
+            (if (index == 0) header.removePrefix("\uFEFF") else header).trim().lowercase()
+        }
         require(headers.distinct().size == headers.size) { "CSV header contains duplicate columns." }
         val typeIndex = headers.indexOf("type")
         val valueIndex = headers.indexOf("value")
