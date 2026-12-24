@@ -90,10 +90,20 @@ class MonitorForwardingInstrumentedTest {
                     it.contains("Aegiscope", true) || it.contains("AndroidRuntime", true) ||
                         it.contains("Vpn", true) || it.contains("firestack", true)
                 }.toList().takeLast(80).joinToString(" | ")
+            val appPid = device.executeShellCommand("pidof com.aegiscope.android").trim()
+            val appFds = if (appPid.isNotEmpty()) {
+                device.executeShellCommand("ls -l /proc/$appPid/fd").lineSequence().toList()
+                    .takeLast(100).joinToString(" | ")
+            } else {
+                "Aegiscope process is not running."
+            }
+            val vpnDump = device.executeShellCommand("dumpsys vpn").lineSequence()
+                .filter { it.contains("aegiscope", true) || it.contains("tun", true) || it.contains("VPN", true) }
+                .toList().takeLast(80).joinToString(" | ")
             assertTrue(
                 "Android VPN network remained after Stop in cycle $cycle. Networks=$vpnNetworks; " +
                     "Diagnostics=$releaseDiagnostics; Connectivity=$connectivityDump; " +
-                    "Services=$serviceDump; Logcat=$logcat",
+                    "Services=$serviceDump; VPN=$vpnDump; AppFDs=$appFds; Logcat=$logcat",
                 vpnReleased
             )
             assertTrue("Monitor diagnostics were not created", diagnostics.exists())
