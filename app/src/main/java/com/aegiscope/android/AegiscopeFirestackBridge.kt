@@ -165,7 +165,10 @@ class AegiscopeFirestackBridge(
         )
         NetworkEventStore.add(event)
         matchDomain(domain, event)
-        return DNSOpts().apply { this.uid = uid }
+        return DNSOpts().apply {
+            this.uid = uid
+            this.tidcsv = Backend.Goos
+        }
     }
 
     override fun onUpstreamAnswer(
