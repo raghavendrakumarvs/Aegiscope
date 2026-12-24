@@ -196,16 +196,21 @@ class MainActivity : AppCompatActivity() {
         content.addView(label("Understand what your apps may access, then review their permissions and network connectivity.", 14, MUTED))
         val hero = card()
         hero.addView(label("DEVICE OVERVIEW", 12, TEAL, true))
-        hero.addView(label(apps.size.toString(), 43, WHITE, true))
+        hero.addView(label(if (appsLoading) "—" else apps.size.toString(), 43, WHITE, true))
         hero.addView(label(
-            if (appsLoading) "Scanning installed applications…" else "Applications discovered on this device",
+            if (appsLoading) "Scanning installed applications. Counts will appear when the scan finishes."
+            else "Applications discovered on this device",
             13, MUTED
         ))
-        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        metric(metrics, "Known AI", known)
-        metric(metrics, "Probable AI", probable)
-        metric(metrics, "Apps with access", sensitive)
-        hero.addView(metrics)
+        if (appsLoading) {
+            hero.addView(info("Application inventory loading", "Aegiscope is reviewing installed application records. This is not a zero-app result.", MUTED), params(8, 0))
+        } else {
+            val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            metric(metrics, "Known AI", known)
+            metric(metrics, "Probable AI", probable)
+            metric(metrics, "Apps with access", sensitive)
+            hero.addView(metrics)
+        }
         primary(hero, "Explore application intelligence") { tab = "Apps"; render() }
         secondary(hero, "Review privacy access") { tab = "Privacy"; render() }
         content.addView(hero, params(14, 16))
@@ -511,19 +516,22 @@ class MainActivity : AppCompatActivity() {
         status.addView(label(if (on) "Active · $mode" else "Inactive", 20, if (on) TEAL else AMBER, true))
         status.addView(label(statusText, 13, MUTED))
         content.addView(status, params(8, 10))
-        actionPair(
-            content,
-            if (on && mode == "FIREWALL") "Apply block rules" else "Start protection",
-            blocked.isNotEmpty(),
-            { prepareFirewall() },
-            when {
-                on && mode == "MONITOR" -> "Stop monitoring"
-                on && emergencyOn -> "Stop block-all"
-                else -> "Stop protection"
-            },
-            on,
-            { stopFirewall() }
-        )
+        if (mode == "MONITOR" && on) {
+            info("Monitoring is active", "Use the Monitor section to manage or stop the monitoring session. Blocking controls are unavailable while monitoring is active.", TEAL).also { card ->
+                secondary(card, "Open Monitor controls") { protectionSection = "Monitor"; render() }
+                content.addView(card, params(8, 10))
+            }
+        } else {
+            actionPair(
+                content,
+                if (on && mode == "FIREWALL") "Apply block rules" else "Start protection",
+                blocked.isNotEmpty(),
+                { prepareFirewall() },
+                if (on && emergencyOn) "Stop block-all" else "Stop protection",
+                on && mode == "FIREWALL",
+                { stopFirewall() }
+            )
+        }
 
         val emergency = card()
         emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
@@ -1073,8 +1081,10 @@ class MainActivity : AppCompatActivity() {
         content.addView(credential, params(0, 10))
 
         val sync = card()
+        val intervalHours = IocFeedRefreshScheduler.intervalHours(this)
         sync.addView(label("AUTOMATIC FEED UPDATES", 13, TEAL, true))
-        sync.addView(label("Background refresh is scheduled every 6 hours when Android permits network work. You can also request an update now. Android battery restrictions may delay scheduled runs.", 12, MUTED))
+        sync.addView(label("Background refresh interval: every $intervalHours hours. Android may delay scheduled work because of battery and network conditions.", 12, MUTED))
+        secondary(sync, "Change update frequency") { chooseIocRefreshFrequency() }
         val update = primary(sync, "Update feeds now") { requestIocRefresh() }
         update.isEnabled = configured
         content.addView(sync, params(0, 10))
@@ -1155,14 +1165,31 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun chooseIocRefreshFrequency() {
+        val choices = IocFeedRefreshScheduler.SUPPORTED_INTERVALS_HOURS
+        val current = IocFeedRefreshScheduler.intervalHours(this)
+        val selected = choices.indexOf(current).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Automatic IOC update frequency")
+            .setSingleChoiceItems(choices.map { "Every $it hours" }.toTypedArray(), selected) { dialog, which ->
+                val hours = choices[which]
+                IocFeedRefreshScheduler.setIntervalHours(this, hours)
+                dialog.dismiss()
+                toast("Automatic IOC updates set to every $hours hours.")
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun requestIocRefresh() {
         if (!IocCredentialStore.hasKey(this)) {
             configureAbuseKey()
             return
         }
         IocFeedRefreshScheduler.refreshNow(this)
-        toast("IOC feed update queued. Status will refresh when the download completes.")
-        content.postDelayed({ render() }, 1800)
+        toast("IOC feed update queued. Check Feed Status for the result.")
+        content.postDelayed({ if (!isFinishing && !isDestroyed) render() }, 1800)
     }
 
     private fun openExternal(url: String) {
@@ -1352,17 +1379,35 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopFirewall() {
         monitorModeRequested = false
-        val stopped = stopService(Intent(this, OfflineVpnService::class.java))
-        if (!stopped) {
-            getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).edit()
-                .putBoolean(OfflineVpnService.KEY_ACTIVE, false)
-                .putStringSet(OfflineVpnService.KEY_ACTIVE_PACKAGES, emptySet())
-                .putBoolean(OfflineVpnService.KEY_EMERGENCY, false)
-                .putString(OfflineVpnService.KEY_MODE, "OFF")
-                .apply()
+        val stopIntent = Intent(this, OfflineVpnService::class.java).setAction(OfflineVpnService.ACTION_STOP)
+        try {
+            // Send an explicit stop command so the service tears down Firestack and the TUN
+            // descriptor before it marks the session inactive and stops itself.
+            startService(stopIntent)
+            toast("Stop requested. Waiting for the VPN service to release its interface…")
+        } catch (error: Exception) {
+            // If the service cannot accept a command, request Android to stop it as a fallback.
+            stopService(Intent(this, OfflineVpnService::class.java))
+            toast("Stop command could not be delivered: ${error.message ?: "service unavailable"}")
         }
-        toast(if (stopped) "Stopping network service and releasing the VPN…" else "No running VPN service. Cleared stale status.")
-        content.postDelayed({ render() }, 900)
+        verifyStopCompletion(0)
+    }
+
+    private fun verifyStopCompletion(attempt: Int) {
+        if (isFinishing || isDestroyed) return
+        val servicePrefs = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+        if (!servicePrefs.getBoolean(OfflineVpnService.KEY_ACTIVE, false) &&
+            servicePrefs.getString(OfflineVpnService.KEY_MODE, "OFF") == "OFF") {
+            render()
+            toast("Network protection stopped. VPN interface released.")
+            return
+        }
+        if (attempt >= 12) {
+            render()
+            toast("Stop is not confirmed yet. Check the network protection status before using monitored apps.")
+            return
+        }
+        content.postDelayed({ verifyStopCompletion(attempt + 1) }, 500)
     }
 
     private fun active() = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getBoolean(OfflineVpnService.KEY_ACTIVE, false)
