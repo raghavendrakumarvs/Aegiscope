@@ -67,7 +67,10 @@ class OfflineVpnService : VpnService() {
     }
 
     private fun startFirewall(requestedPackages: List<String>, emergency: Boolean) {
-        stopFirewall()
+        if (!stopFirewall()) {
+            updateNotification("Cannot start: the previous VPN session has not been released. Stop it and retry.")
+            return
+        }
         if (!emergency && requestedPackages.isEmpty()) {
             saveState(false, emptySet(), "Select at least one application to block.")
             stopSelf()
@@ -107,10 +110,13 @@ class OfflineVpnService : VpnService() {
             saveState(true, accepted, "", emergency, "FIREWALL")
             updateNotification(if (emergency) "EMERGENCY MODE: blocking all application network traffic" else "Blocking network access for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
-            stopFirewall()
-            saveState(false, emptySet(), error.message ?: "Unable to start the local firewall.")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (stopFirewall()) {
+                saveState(false, emptySet(), error.message ?: "Unable to start the local firewall.")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            } else {
+                updateNotification("Firewall start failed and VPN cleanup is incomplete. Open Aegiscope and retry Stop.")
+            }
         }
     }
 
@@ -120,7 +126,10 @@ class OfflineVpnService : VpnService() {
      * forwarded to the underlying network after the bridge records metadata.
      */
     private fun startMonitor(requestedPackages: List<String>) {
-        stopFirewall()
+        if (!stopFirewall()) {
+            updateNotification("Cannot start: the previous VPN session has not been released. Stop it and retry.")
+            return
+        }
         if (requestedPackages.isEmpty()) {
             saveState(false, emptySet(), "Select at least one application to monitor.")
             stopSelf()
@@ -178,10 +187,13 @@ class OfflineVpnService : VpnService() {
             updateNotification("Monitoring network metadata for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
             try { duplicatedTun?.close() } catch (_: Exception) {}
-            stopFirewall()
-            saveState(false, emptySet(), error.message ?: "Unable to start network monitoring.")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (stopFirewall()) {
+                saveState(false, emptySet(), error.message ?: "Unable to start network monitoring.")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            } else {
+                updateNotification("Monitor start failed and VPN cleanup is incomplete. Open Aegiscope and retry Stop.")
+            }
         }
     }
 
