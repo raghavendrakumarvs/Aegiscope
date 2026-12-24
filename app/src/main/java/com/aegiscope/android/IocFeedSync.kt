@@ -110,46 +110,123 @@ object IocFeedSync {
     private const val URLHAUS_EXPORT_BASE = "https://urlhaus-api.abuse.ch/v2/files/exports/"
 
     @Synchronized
-    fun run(context: Context, apiKey: String): IocSyncSummary {
-        require(apiKey.isNotBlank()) { "Configure a personal abuse.ch Auth-Key first." }
+    fun run(context: Context, apiKey: String? = null): IocSyncSummary {
         var succeeded = 0
         var failed = 0
         var imported = 0
         val details = mutableListOf<String>()
         IocDatabase(context).use { database ->
-            try {
-                val indicators = fetchThreatFox(apiKey)
-                val count = database.mergeFeed(
-                    "threatfox",
-                    indicators,
-                    "get_iocs:7d"
-                )
-                succeeded++
-                imported += count
-                details += "ThreatFox: $count indicators merged"
-            } catch (error: Exception) {
-                failed++
-                database.recordFeedFailure("threatfox", safeError(error))
-                details += "ThreatFox: ${safeError(error)}"
+            fun execute(feedId: String, action: () -> Int) {
+                try {
+                    val count = action()
+                    succeeded++
+                    imported += count
+                    details += "$feedId: $count indicators updated"
+                } catch (error: Exception) {
+                    failed++
+                    database.recordFeedFailure(feedId, safeError(error))
+                    details += "$feedId: ${safeError(error)}"
+                }
             }
 
-            try {
-                val indicators = fetchUrlhaus(apiKey)
-                val count = database.mergeFeed(
-                    "urlhaus",
-                    indicators,
-                    "recent.csv"
-                )
-                succeeded++
-                imported += count
-                details += "URLhaus: $count indicators merged"
-            } catch (error: Exception) {
-                failed++
-                database.recordFeedFailure("urlhaus", safeError(error))
-                details += "URLhaus: ${safeError(error)}"
+            execute("feodo-tracker") {
+                val indicators = fetchFeodoRecommended()
+                database.replaceFeed("feodo-tracker", indicators, "recommended-ip-list")
+            }
+
+            val spamhausLastSuccess = database.feedStatuses()
+                .firstOrNull { it.feedId == "spamhaus-drop" }?.lastSuccessEpochSeconds ?: 0L
+            val now = System.currentTimeMillis() / 1000
+            if (now - spamhausLastSuccess >= TimeUnit.HOURS.toSeconds(24)) {
+                execute("spamhaus-drop") {
+                    val indicators = fetchSpamhausDrop()
+                    database.replaceFeed("spamhaus-drop", indicators, "DROPv4+DROPv6")
+                }
+            } else {
+                details += "Spamhaus DROP: daily refresh interval not yet due"
+            }
+
+            if (!apiKey.isNullOrBlank()) {
+                execute("threatfox") {
+                    database.mergeFeed("threatfox", fetchThreatFox(apiKey), "get_iocs:7d")
+                }
+                execute("urlhaus") {
+                    database.mergeFeed("urlhaus", fetchUrlhaus(apiKey), "recent.csv")
+                }
+            } else {
+                details += "ThreatFox and URLhaus: optional personal key not configured"
             }
         }
         return IocSyncSummary(succeeded, failed, imported, details)
+    }
+
+    internal fun fetchFeodoRecommended(): List<ThreatIndicator> {
+        val bytes = request(
+            URL("https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt"),
+            "GET",
+            mapOf("Accept" to "text/plain")
+        )
+        val now = System.currentTimeMillis() / 1000
+        val indicators = String(bytes, StandardCharsets.UTF_8).lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { raw ->
+                val type = if (raw.contains(':')) IndicatorType.IPV6 else IndicatorType.IPV4
+                val value = LocalIocMatcher.normalize(type, raw) ?: return@mapNotNull null
+                ThreatIndicator(
+                    type = type,
+                    value = value,
+                    category = "botnet-command-and-control",
+                    severity = "high",
+                    source = "Feodo Tracker / abuse.ch",
+                    confidence = "provider-recommended",
+                    expiresAtEpochSeconds = now + TimeUnit.DAYS.toSeconds(2)
+                )
+            }
+            .distinctBy { it.type to it.value }
+            .toList()
+        require(indicators.isNotEmpty()) { "Feodo Tracker returned no valid recommended indicators; previous data was retained." }
+        require(indicators.size <= 20_000) { "Feodo Tracker response exceeds the local indicator safety limit." }
+        return indicators
+    }
+
+    internal fun fetchSpamhausDrop(): List<ThreatIndicator> {
+        val now = System.currentTimeMillis() / 1000
+        val indicators = ArrayList<ThreatIndicator>()
+        listOf(
+            "https://www.spamhaus.org/drop/drop_v4.json" to IndicatorType.IPV4,
+            "https://www.spamhaus.org/drop/drop_v6.json" to IndicatorType.IPV6
+        ).forEach { (feedUrl, type) ->
+            val bytes = request(URL(feedUrl), "GET", mapOf("Accept" to "application/json"))
+            val text = String(bytes, StandardCharsets.UTF_8).trim()
+            val objects = if (text.startsWith("[")) {
+                val array = org.json.JSONArray(text)
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            } else {
+                text.lineSequence().mapNotNull { line ->
+                    val candidate = line.trim().removeSuffix(",")
+                    if (!candidate.startsWith("{")) null else runCatching { JSONObject(candidate) }.getOrNull()
+                }.toList()
+            }
+            objects.forEach objectLoop@{ item ->
+                val raw = item.optString("cidr").trim()
+                if (raw.isBlank()) return@objectLoop
+                val normalized = LocalIocMatcher.normalize(type, raw) ?: return@objectLoop
+                if ('/' !in normalized) return@objectLoop
+                indicators += ThreatIndicator(
+                    type = type,
+                    value = normalized,
+                    category = "high-confidence-malicious-network",
+                    severity = "critical",
+                    source = "Spamhaus DROP",
+                    confidence = "provider-curated",
+                    expiresAtEpochSeconds = now + TimeUnit.DAYS.toSeconds(2)
+                )
+                require(indicators.size <= 20_000) { "Spamhaus DROP response exceeds the local indicator safety limit." }
+            }
+        }
+        require(indicators.isNotEmpty()) { "Spamhaus DROP returned no valid CIDR ranges; previous data was retained." }
+        return indicators.distinctBy { it.type to it.value }
     }
 
     internal fun fetchThreatFox(apiKey: String): List<ThreatIndicator> {
@@ -341,9 +418,8 @@ object IocFeedSync {
 
 class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
-        val apiKey = IocCredentialStore.readKey(applicationContext) ?: return Result.success()
         return try {
-            val summary = IocFeedSync.run(applicationContext, apiKey)
+            val summary = IocFeedSync.run(applicationContext, IocCredentialStore.readKey(applicationContext))
             if (summary.successfulFeeds > 0 && summary.failedFeeds == 0) Result.success() else Result.retry()
         } catch (_: Exception) {
             Result.retry()
