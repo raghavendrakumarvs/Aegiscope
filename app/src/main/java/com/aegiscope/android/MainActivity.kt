@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -204,13 +205,19 @@ class MainActivity : AppCompatActivity() {
         content.addView(search, params(12, 12))
         content.addView(section("FILTER APPLICATIONS"))
         val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("All", "AI apps", "Likely AI", "ML components", "Unknown").forEach { f ->
-            val chip = actionText(f) { filter = f; render() }
-            chip.textSize = 11f
-            chip.background = rounded(if (filter == f) TEAL_DARK else CARD, 18)
-            filters.addView(chip, LinearLayout.LayoutParams(0, dp(39), 1f).apply { marginEnd = dp(4) })
+        listOf("All", "AI apps", "Likely AI", "ML components", "Not identified").forEach { f ->
+            val chip = actionText(if (f == "ML components") "ML\nComponents" else f) { filter = f; render() }.apply {
+                textSize = 11f
+                maxLines = 2
+                minLines = if (f == "ML components") 2 else 1
+                background = rounded(if (filter == f) TEAL_DARK else CARD, 14)
+            }
+            filters.addView(chip, LinearLayout.LayoutParams(dp(88), dp(50)).apply { marginEnd = dp(6) })
         }
-        content.addView(filters)
+        content.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(filters)
+        })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "app_rows" }
         content.addView(list, params(12, 0))
         fillRows(list)
@@ -229,7 +236,7 @@ class MainActivity : AppCompatActivity() {
                 "AI apps" -> it.aiStatus == AiStatus.IDENTIFIED
                 "Likely AI" -> it.aiStatus == AiStatus.PROBABLE
                 "ML components" -> it.aiStatus == AiStatus.ML_COMPONENTS
-                "Unknown" -> it.aiStatus == AiStatus.UNKNOWN
+                "Not identified" -> it.aiStatus == AiStatus.UNKNOWN
                 else -> true
             }
         }
@@ -278,9 +285,48 @@ class MainActivity : AppCompatActivity() {
             "\n\nExposure indicator: " + app.exposureScore + "/100 (" + app.exposureLevel.title + ")" +
             "\nNot a malware verdict. A grant does not prove use or transmission.\n\nSensitive permissions:\n" + perms +
             "\n\nSpecial access:\n" + special
-        ).setPositiveButton("Android app settings") { _, _ ->
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = Uri.fromParts("package", app.packageName, null) })
-        }.setNegativeButton("Close", null).show()
+        ).setPositiveButton("Data usage") { _, _ -> showAppDataUsage(app) }
+            .setNeutralButton("Android app settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = Uri.fromParts("package", app.packageName, null) })
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showAppDataUsage(app: AppInfo) {
+        if (!AppDataUsageReader.hasUsageAccess(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Usage Access required")
+                .setMessage("Allow Aegiscope to access usage data in Android Settings. This lets it read OS-reported per-app Wi-Fi and mobile data totals for the last 30 days.")
+                .setPositiveButton("Open Usage Access settings") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    catch (_: Exception) { toast("Usage Access settings are unavailable on this device.") }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Data usage · " + app.appName)
+            .setMessage("Reading Android network statistics for the last 30 days…")
+            .setPositiveButton("Close", null)
+            .create()
+        dialog.show()
+        val end = System.currentTimeMillis()
+        val start = end - 30L * 24L * 60L * 60L * 1000L
+        Thread {
+            val usage = AppDataUsageReader.read(this, app.packageName, start, end)
+            runOnUiThread {
+                if (!isFinishing && dialog.isShowing) {
+                    val wifi = usage?.wifiBytes?.let { AppDataUsageReader.formatBytes(it) } ?: "Unavailable"
+                    val mobile = usage?.mobileBytes?.let { AppDataUsageReader.formatBytes(it) } ?: "Unavailable"
+                    dialog.setMessage(
+                        "Period: Last 30 days\n\nWi-Fi data: $wifi\nMobile data: $mobile\n\n" +
+                        "Source: Android NetworkStats. Values may be delayed or rounded by Android and are not real-time. " +
+                        "They show traffic volume attributed to this app, not destination, content, or whether sensitive information was transmitted."
+                    )
+                }
+            }
+        }.start()
     }
 
     private fun privacyOverview() {
@@ -530,8 +576,9 @@ class MainActivity : AppCompatActivity() {
         note("Provides selected-app network blocking through Android's local VPN interface.")
         content.addView(section("IMPORTANT LIMITATIONS"))
         note("AI classification is evidence-based but incomplete. Manifest SDK indicators do not prove active use, and package matches do not verify publisher signatures.")
-        note("Permission grants do not prove that an application used or transmitted data.")
-        note("VPN blocking requires device-level validation and does not restrict local data access.")
+        note("Per-app Wi-Fi and mobile data totals are available for the last 30 days when Android Usage Access is granted. Android may delay or round these statistics.")
+        note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
+        note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
     }
 
     private fun settingCard(symbol: String, title: String, description: String, click: () -> Unit) {
