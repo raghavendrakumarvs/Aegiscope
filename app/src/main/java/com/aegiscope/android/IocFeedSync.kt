@@ -1,0 +1,372 @@
+package com.aegiscope.android
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import java.util.zip.ZipInputStream
+
+/**
+ * Stores the user's personal abuse.ch API key as AES-GCM ciphertext.
+ * The AES key is generated inside Android Keystore and is never exported.
+ */
+object IocCredentialStore {
+    private const val PREFS = "aegiscope_ioc_credentials"
+    private const val VALUE_KEY = "abuse_ch_key_ciphertext"
+    private const val KEY_ALIAS = "aegiscope_abuse_ch_key_v1"
+
+    fun hasKey(context: Context): Boolean = !readKey(context).isNullOrBlank()
+
+    fun saveKey(context: Context, rawKey: String) {
+        val key = rawKey.trim()
+        require(key.length in 16..256 && key.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+            "The API key format is not valid."
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val encrypted = cipher.doFinal(key.toByteArray(StandardCharsets.UTF_8))
+        val payload = cipher.iv + encrypted
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(VALUE_KEY, Base64.encodeToString(payload, Base64.NO_WRAP))
+            .apply()
+    }
+
+    fun readKey(context: Context): String? {
+        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE_KEY, null)
+            ?: return null
+        return runCatching {
+            val payload = Base64.decode(encoded, Base64.NO_WRAP)
+            require(payload.size > 12)
+            val iv = payload.copyOfRange(0, 12)
+            val encrypted = payload.copyOfRange(12, payload.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
+        }.getOrNull()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(VALUE_KEY).apply()
+        runCatching {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (store.containsAlias(KEY_ALIAS)) store.deleteEntry(KEY_ALIAS)
+        }
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+}
+
+data class IocSyncSummary(
+    val successfulFeeds: Int,
+    val failedFeeds: Int,
+    val importedIndicators: Int,
+    val details: List<String>
+)
+
+/** Downloads only public threat-intelligence feeds; observed device traffic is never sent. */
+object IocFeedSync {
+    private const val MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+    private const val THREATFOX_URL = "https://threatfox-api.abuse.ch/api/v1/"
+    private const val URLHAUS_EXPORT_BASE = "https://urlhaus-api.abuse.ch/v2/files/exports/"
+
+    fun run(context: Context, apiKey: String): IocSyncSummary {
+        require(apiKey.isNotBlank()) { "Configure a personal abuse.ch Auth-Key first." }
+        var succeeded = 0
+        var failed = 0
+        var imported = 0
+        val details = mutableListOf<String>()
+        IocDatabase(context).use { database ->
+            try {
+                val indicators = fetchThreatFox(apiKey)
+                val count = database.mergeFeed(
+                    "threatfox",
+                    indicators,
+                    "get_iocs:7d"
+                )
+                succeeded++
+                imported += count
+                details += "ThreatFox: $count indicators merged"
+            } catch (error: Exception) {
+                failed++
+                database.recordFeedFailure("threatfox", safeError(error))
+                details += "ThreatFox: ${safeError(error)}"
+            }
+
+            try {
+                val indicators = fetchUrlhaus(apiKey)
+                val count = database.mergeFeed(
+                    "urlhaus",
+                    indicators,
+                    "recent.csv"
+                )
+                succeeded++
+                imported += count
+                details += "URLhaus: $count indicators merged"
+            } catch (error: Exception) {
+                failed++
+                database.recordFeedFailure("urlhaus", safeError(error))
+                details += "URLhaus: ${safeError(error)}"
+            }
+        }
+        return IocSyncSummary(succeeded, failed, imported, details)
+    }
+
+    internal fun fetchThreatFox(apiKey: String): List<ThreatIndicator> {
+        val body = """{"query":"get_iocs","days":7}"""
+        val bytes = request(
+            URL(THREATFOX_URL),
+            "POST",
+            mapOf("Auth-Key" to apiKey, "Content-Type" to "application/json", "Accept" to "application/json"),
+            body.toByteArray(StandardCharsets.UTF_8)
+        )
+        val root = JSONObject(String(bytes, StandardCharsets.UTF_8))
+        val status = root.optString("query_status")
+        require(status == "ok") { "ThreatFox API returned status: ${status.ifBlank { "unknown" }}." }
+        val data = root.optJSONArray("data") ?: throw IllegalStateException("ThreatFox response did not contain indicator data.")
+        val now = System.currentTimeMillis() / 1000
+        val indicators = ArrayList<ThreatIndicator>()
+        for (index in 0 until data.length()) {
+            val item = data.optJSONObject(index) ?: continue
+            val type = when (item.optString("ioc_type").lowercase(Locale.ROOT)) {
+                "domain" -> IndicatorType.DOMAIN
+                "ipv4" -> IndicatorType.IPV4
+                "ipv6" -> IndicatorType.IPV6
+                else -> continue // URL, hash, file and IP:port indicators are outside exact DNS/IP matching.
+            }
+            val raw = item.optString("ioc")
+            val normalized = LocalIocMatcher.normalize(type, raw) ?: continue
+            val firstSeen = parseUtc(item.optString("first_seen")) ?: now
+            val expiry = firstSeen + TimeUnit.DAYS.toSeconds(180)
+            if (expiry <= now) continue
+            val confidence = item.optInt("confidence_level", -1).takeIf { it >= 0 }?.toString() ?: "unknown"
+            indicators += ThreatIndicator(
+                type = type,
+                value = normalized,
+                category = item.optString("threat_type", "unknown"),
+                severity = "unknown",
+                source = "ThreatFox / abuse.ch",
+                confidence = confidence,
+                expiresAtEpochSeconds = expiry
+            )
+            require(indicators.size <= 150_000) { "ThreatFox response exceeds the local indicator safety limit." }
+        }
+        require(indicators.isNotEmpty()) { "ThreatFox returned no supported, valid domain or IP indicators; previous data was retained." }
+        return indicators.distinctBy { it.type to it.value }
+    }
+
+    internal fun fetchUrlhaus(apiKey: String): List<ThreatIndicator> {
+        val safeKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
+        val bytes = request(
+            URL(URLHAUS_EXPORT_BASE + safeKey + "/recent.csv"),
+            "GET",
+            mapOf("Accept" to "text/csv")
+        )
+        val csvBytes = if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            ZipInputStream(bytes.inputStream()).use { zip ->
+                require(zip.nextEntry != null) { "URLhaus returned an empty archive." }
+                readBounded(zip)
+            }
+        } else bytes
+        val csv = String(csvBytes, StandardCharsets.UTF_8).removePrefix("\uFEFF")
+        val rows = parseCsv(csv).filter { it.isNotEmpty() && !it[0].trimStart().startsWith("#") }
+        require(rows.size >= 2) { "URLhaus export contained no data rows; previous data was retained." }
+        val headers = rows.first().map { it.trim().lowercase(Locale.ROOT) }
+        val urlIndex = headers.indexOf("url")
+        val statusIndex = headers.indexOf("url_status")
+        require(urlIndex >= 0 && statusIndex >= 0) { "URLhaus export is missing the expected URL/status columns." }
+        val expiry = System.currentTimeMillis() / 1000 + TimeUnit.DAYS.toSeconds(30)
+        val indicators = ArrayList<ThreatIndicator>()
+        rows.drop(1).forEach { row ->
+            if (row.size <= maxOf(urlIndex, statusIndex)) return@forEach
+            if (!row[statusIndex].equals("online", true)) return@forEach
+            val host = runCatching { URI(row[urlIndex].trim()).host }.getOrNull()?.trim('[', ']') ?: return@forEach
+            val type = when {
+                host.contains(':') -> IndicatorType.IPV6
+                host.all { it.isDigit() || it == '.' } -> IndicatorType.IPV4
+                else -> IndicatorType.DOMAIN
+            }
+            val normalized = LocalIocMatcher.normalize(type, host) ?: return@forEach
+            indicators += ThreatIndicator(
+                type = type,
+                value = normalized,
+                category = "malware-distribution",
+                severity = "high",
+                source = "URLhaus / abuse.ch and Spamhaus",
+                confidence = "source-reported",
+                expiresAtEpochSeconds = expiry
+            )
+            require(indicators.size <= 150_000) { "URLhaus response exceeds the local indicator safety limit." }
+        }
+        require(indicators.isNotEmpty()) { "URLhaus returned no supported online domain/IP indicators; previous data was retained." }
+        return indicators.distinctBy { it.type to it.value }
+    }
+
+    private fun request(
+        url: URL,
+        method: String,
+        headers: Map<String, String>,
+        body: ByteArray? = null
+    ): ByteArray {
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = false
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
+            setRequestProperty("User-Agent", "Aegiscope-Android/2.0")
+            if (body != null) {
+                doOutput = true
+                outputStream.use { it.write(body) }
+            }
+        }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.use { readBounded(it) } ?: ByteArray(0)
+            if (code !in 200..299) {
+                val detail = String(response, StandardCharsets.UTF_8).take(240)
+                throw IllegalStateException("HTTP $code from ${url.host}: ${detail.ifBlank { "request rejected" }}")
+            }
+            return response
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun readBounded(input: java.io.InputStream): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= MAX_RESPONSE_BYTES) { "Feed response exceeds the 20 MB safety limit." }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun parseCsv(input: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var i = 0
+        fun finishField() { row += field.toString(); field.setLength(0) }
+        fun finishRow() { finishField(); rows += row; row = mutableListOf() }
+        while (i < input.length) {
+            val ch = input[i]
+            if (quoted) {
+                if (ch == '"' && i + 1 < input.length && input[i + 1] == '"') {
+                    field.append('"'); i++
+                } else if (ch == '"') quoted = false else field.append(ch)
+            } else {
+                when (ch) {
+                    '"' -> if (field.isEmpty()) quoted = true else field.append(ch)
+                    ',' -> finishField()
+                    '\n' -> finishRow()
+                    '\r' -> { finishRow(); if (i + 1 < input.length && input[i + 1] == '\n') i++ }
+                    else -> field.append(ch)
+                }
+            }
+            require(field.length <= 8192) { "URLhaus CSV field exceeds the safety limit." }
+            require(rows.size <= 200_000) { "URLhaus CSV contains too many rows." }
+            i++
+        }
+        require(!quoted) { "URLhaus CSV contains an unterminated quoted field." }
+        if (field.isNotEmpty() || row.isNotEmpty()) finishRow()
+        return rows
+    }
+
+    private fun parseUtc(value: String): Long? = runCatching {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }.parse(value)?.time?.div(1000)
+    }.getOrNull()
+
+    private fun safeError(error: Exception): String =
+        (error.message ?: error.javaClass.simpleName).replace(Regex("(?i)(auth-key|api[_-]?key)[^ ]*"), "credential").take(400)
+}
+
+class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
+    override fun doWork(): Result {
+        val apiKey = IocCredentialStore.readKey(applicationContext) ?: return Result.success()
+        return try {
+            val summary = IocFeedSync.run(applicationContext, apiKey)
+            if (summary.successfulFeeds > 0) Result.success() else Result.retry()
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+}
+
+object IocFeedRefreshScheduler {
+    private const val PERIODIC_NAME = "aegiscope-ioc-feed-refresh"
+    private const val MANUAL_NAME = "aegiscope-ioc-feed-refresh-manual"
+
+    fun schedule(context: Context) {
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val request = PeriodicWorkRequestBuilder<IocFeedRefreshWorker>(6, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            PERIODIC_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
+    }
+
+    fun refreshNow(context: Context) {
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val request = OneTimeWorkRequestBuilder<IocFeedRefreshWorker>()
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            MANUAL_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+}
