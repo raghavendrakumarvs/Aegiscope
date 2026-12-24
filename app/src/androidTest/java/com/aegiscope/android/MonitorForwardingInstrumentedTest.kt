@@ -92,7 +92,7 @@ class MonitorForwardingInstrumentedTest {
                 }.toList().takeLast(80).joinToString(" | ")
             val appPid = device.executeShellCommand("pidof com.aegiscope.android").trim()
             val appFds = if (appPid.isNotEmpty()) {
-                device.executeShellCommand("ls -l /proc/$appPid/fd").lineSequence().toList()
+                device.executeShellCommand("run-as com.aegiscope.android ls -l /proc/self/fd").lineSequence().toList()
                     .takeLast(100).joinToString(" | ")
             } else {
                 "Aegiscope process is not running."
@@ -101,7 +101,7 @@ class MonitorForwardingInstrumentedTest {
                 .filter { it.contains("aegiscope", true) || it.contains("tun", true) || it.contains("VPN", true) }
                 .toList().takeLast(80).joinToString(" | ")
             assertTrue(
-                "Android VPN network remained after Stop in cycle $cycle. Networks=$vpnNetworks; " +
+                "Android VPN network remained after Stop in cycle $cycle. Probe=$result; Networks=$vpnNetworks; " +
                     "Diagnostics=$releaseDiagnostics; Connectivity=$connectivityDump; " +
                     "Services=$serviceDump; VPN=$vpnDump; AppFDs=$appFds; Logcat=$logcat",
                 vpnReleased
