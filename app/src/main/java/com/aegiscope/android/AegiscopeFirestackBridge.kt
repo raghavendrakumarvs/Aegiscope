@@ -116,7 +116,7 @@ class AegiscopeFirestackBridge(
 
     override fun inflow(protocol: Int, recvdUid: Int, cid: String, src: String?, dst: String?): Mark =
         Mark().apply {
-            pidcsv = Backend.Block
+            pidcsv = Backend.Exit
             this.cid = cid
             this.uid = recvdUid.toString()
         }
@@ -209,7 +209,7 @@ class AegiscopeFirestackBridge(
     override fun svcRoute(
         sid: String, pid: String, network: String, sipport: String, dipport: String
     ): Tab = Tab().apply {
-        this.block = true
+        this.block = false
     }
 
     override fun onSvcComplete(summary: ServerSummary) {}
