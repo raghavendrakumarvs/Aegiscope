@@ -187,7 +187,9 @@ object IocFeedSync {
                 severity = "unknown",
                 source = "ThreatFox / abuse.ch",
                 confidence = confidence,
-                expiresAtEpochSeconds = expiry
+                expiresAtEpochSeconds = expiry,
+                firstSeenEpochSeconds = firstSeen,
+                lastSeenEpochSeconds = parseUtc(item.optString("last_seen")) ?: firstSeen
             )
             require(indicators.size <= 150_000) { "ThreatFox response exceeds the local indicator safety limit." }
         }
@@ -238,7 +240,8 @@ object IocFeedSync {
                 severity = "high",
                 source = "URLhaus / abuse.ch and Spamhaus",
                 confidence = "source-reported",
-                expiresAtEpochSeconds = expiry
+                expiresAtEpochSeconds = expiry,
+                firstSeenEpochSeconds = addedAt
             )
             require(indicators.size <= 150_000) { "URLhaus response exceeds the local indicator safety limit." }
         }
