@@ -401,23 +401,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun protect() {
         content.addView(label("NETWORK PROTECTION", 22, WHITE, true))
+        val prefsNow = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
         val on = active()
-        val emergencyOn = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getBoolean(OfflineVpnService.KEY_EMERGENCY, false)
+        val mode = prefsNow.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
+        val emergencyOn = prefsNow.getBoolean(OfflineVpnService.KEY_EMERGENCY, false)
         val status = card()
-        status.addView(label(if (emergencyOn) "◈  EMERGENCY BLOCK-ALL" else "◈  SELECTIVE NETWORK BLOCKING", 12, if (emergencyOn) AMBER else TEAL, true))
-        status.addView(label(if (!on) "VPN protection is inactive" else if (emergencyOn) "Emergency mode is active" else "Selective protection is active", 20, if (on) TEAL else AMBER, true))
-        status.addView(label(if (emergencyOn) "All application network traffic is being routed into the local tunnel and discarded. Stop protection below to restore connectivity." else "Block network access for selected applications using a local VPN. Other apps can continue using the internet normally.", 13, MUTED))
+        val statusTitle = when (mode) {
+            "MONITOR" -> "◉  APP NETWORK MONITOR ACTIVE"
+            "FIREWALL" -> if (emergencyOn) "◈  EMERGENCY BLOCK-ALL" else "◈  SELECTIVE NETWORK BLOCKING"
+            else -> "○  NETWORK PROTECTION INACTIVE"
+        }
+        val statusText = when (mode) {
+            "MONITOR" -> "Selected apps are being forwarded through the local monitor. Connection metadata and visible DNS activity are recorded on this device."
+            "FIREWALL" -> if (emergencyOn) "Emergency mode is active; routed application packets are discarded."
+                else "Selected applications are blocked from network access. Other apps are not selected for blocking."
+            else -> "Start monitoring or selectively block network access for chosen applications."
+        }
+        status.addView(label(statusTitle, 12, if (mode == "MONITOR") TEAL else if (emergencyOn) AMBER else MUTED, true))
+        status.addView(label(if (on) "Active · $mode" else "Inactive", 20, if (on) TEAL else AMBER, true))
+        status.addView(label(statusText, 13, MUTED))
         content.addView(status, params(8, 10))
-        content.addView(info("Important", "Selective mode blocks only selected apps. Emergency mode routes all other device applications into the local tunnel and drops their traffic. Neither mode prevents local data access.", AMBER), params(0, 14))
+
+        content.addView(info(
+            "Visibility limits",
+            "Monitoring records destination IP/port and DNS queries visible to the VPN engine. DNS over HTTPS, DNS over TLS and DNS over QUIC hide query names; encrypted payloads are not decrypted. No TLS interception is performed.",
+            AMBER
+        ), params(0, 14))
+
         val emergency = card()
         emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
         emergency.addView(label("Block network access for all applications", 15, WHITE, true))
         emergency.addView(label("This can interrupt internet access across the device, including messaging, browsing and background services. Aegiscope itself remains available to stop protection.", 12, MUTED))
         secondary(emergency, "Activate emergency block-all") { confirmEmergencyMode() }
         content.addView(emergency, params(0, 14))
+
         content.addView(row(label("SELECT APPS TO BLOCK", 12, TEAL, true),
             label(blocked.size.toString() + " selected", 12, MUTED, true)))
-        content.addView(label("Choose the apps whose network connectivity you want Aegiscope to restrict.", 12, MUTED))
+        content.addView(label("Block network access for selected applications.", 12, MUTED))
         val search = EditText(this).apply {
             hint = "Find an app to block"; setSingleLine(true); textSize = 13f
             setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -452,16 +472,122 @@ class MainActivity : AppCompatActivity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "protect_rows" }
         content.addView(list, params(10, 0))
         fillProtectionRows(list)
-        val mode = card()
-        mode.addView(label("BLOCKING MODE", 12, TEAL, true))
-        mode.addView(label("Selected applications only", 15, WHITE, true))
-        mode.addView(label("Only the applications selected above are routed into the local VPN tunnel. Other applications are not added to the tunnel.", 12, MUTED))
-        content.addView(mode, params(12, 10))
-        val start = primary(content, if (on) "Apply selected app rules" else "Start network blocking") { prepareFirewall() }
-        start.isEnabled = blocked.isNotEmpty()
-        secondary(content, "Stop network blocking") { stopFirewall() }
-        val error = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE).getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
-        if (error.isNotBlank()) content.addView(info("Firewall message", error, AMBER), params(8, 0))
+        val modeCard = card()
+        modeCard.addView(label("BLOCKING MODE", 12, TEAL, true))
+        modeCard.addView(label("Selected applications only", 15, WHITE, true))
+        modeCard.addView(label("Only the applications selected above are routed into the local drop-only firewall. Other applications are not added to the tunnel.", 12, MUTED))
+        content.addView(modeCard, params(12, 10))
+        val startBlock = primary(content, if (mode == "FIREWALL") "Apply selected app block rules" else "Start network blocking") { prepareFirewall() }
+        startBlock.isEnabled = blocked.isNotEmpty()
+
+        content.addView(section("APP NETWORK MONITORING"))
+        content.addView(label("Choose apps whose network connections and visible DNS activity should be observed while their traffic continues to work.", 12, MUTED))
+        content.addView(row(label("SELECT APPS TO MONITOR", 12, TEAL, true),
+            label(monitored.size.toString() + " selected", 12, MUTED, true)))
+        val monitorSearch = EditText(this).apply {
+            hint = "Find an app to monitor"; setSingleLine(true); textSize = 13f
+            setTextColor(WHITE); setHintTextColor(MUTED); setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(CARD, 14); setText(monitorQuery)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { monitorQuery = s?.toString().orEmpty(); refreshMonitoringRows() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        content.addView(monitorSearch, params(8, 8))
+        val monitorFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("All apps", "AI apps", "Selected").forEach { f ->
+            val chip = actionText(f) { monitorFilter = f; render() }
+            chip.textSize = 11f
+            chip.background = rounded(if (monitorFilter == f) TEAL_DARK else CARD, 18)
+            monitorFilters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply { marginEnd = dp(5) })
+        }
+        content.addView(monitorFilters)
+        val monitorBulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        monitorBulk.addView(actionText("Select visible") {
+            monitored.addAll(visibleMonitoringApps().map { it.packageName })
+            prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+        monitorBulk.addView(actionText("Clear visible") {
+            monitored.removeAll(visibleMonitoringApps().map { it.packageName }.toSet())
+            prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        content.addView(monitorBulk, params(7, 2))
+        val monitorList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "monitor_rows" }
+        content.addView(monitorList, params(10, 0))
+        fillMonitoringRows(monitorList)
+        val startMonitorButton = primary(content, if (mode == "MONITOR") "Apply monitored app selection" else "Start monitoring selected apps") { prepareMonitor() }
+        startMonitorButton.isEnabled = monitored.isNotEmpty()
+        secondary(content, "Stop network protection / monitoring") { stopFirewall() }
+
+        content.addView(section("RECENT NETWORK EVENTS"))
+        val events = NetworkEventStore.snapshot(30).asReversed()
+        content.addView(label("${events.size} recent events · held in memory for this session", 11, MUTED))
+        if (events.isEmpty()) {
+            content.addView(info("No network events yet", "Start monitoring selected apps to see observed connection and DNS metadata.", MUTED))
+        } else {
+            events.forEach { event ->
+                val appText = event.packageName ?: event.packageNames.joinToString().ifBlank { "Selected app group / UID unknown" }
+                val destination = event.dnsName ?: event.destinationIp ?: "Destination unavailable"
+                val item = card()
+                item.addView(label(event.type.name.replace('_', ' '), 10,
+                    if (event.type == NetworkEventType.IOC_MATCH) AMBER else TEAL, true))
+                item.addView(label(appText, 13, WHITE, true))
+                item.addView(label(destination + (event.destinationPort?.let { ":$it" } ?: ""), 11, MUTED))
+                item.addView(label(event.evidence, 10, MUTED))
+                content.addView(item, params(6, 0))
+            }
+            secondary(content, "Clear recent event history") { NetworkEventStore.clear(); render() }
+        }
+
+        val error = prefsNow.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
+        if (error.isNotBlank()) content.addView(info("Network protection message", error, AMBER), params(8, 0))
+    }
+
+    private fun visibleMonitoringApps(): List<AppInfo> = apps.filter { app ->
+        (app.appName.contains(monitorQuery, true) || app.packageName.contains(monitorQuery, true)) &&
+            when (monitorFilter) {
+                "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
+                "Selected" -> app.packageName in monitored
+                else -> true
+            }
+    }
+
+    private fun refreshMonitoringRows() {
+        val list = content.findViewWithTag<LinearLayout>("monitor_rows") ?: return
+        fillMonitoringRows(list)
+    }
+
+    private fun fillMonitoringRows(list: LinearLayout) {
+        list.removeAllViews()
+        val found = visibleMonitoringApps().sortedWith(
+            compareByDescending<AppInfo> { it.packageName in monitored }.thenBy { it.appName.lowercase() }
+        )
+        list.addView(label("${found.size} APPLICATIONS", 10, MUTED, true).apply { setPadding(0, dp(5), 0, dp(6)) })
+        addBatchedRows(list, found, 32, 5) { app ->
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(7), dp(8), dp(7)); background = rounded(CARD, 14)
+            }
+            line.addView(appIcon(app.packageName), LinearLayout.LayoutParams(dp(39), dp(39)).apply { marginEnd = dp(10) })
+            val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            names.addView(label(app.appName, 13, WHITE, true))
+            names.addView(label(app.packageName, 9, MUTED))
+            line.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+            val sw = Switch(this).apply {
+                isChecked = app.packageName in monitored
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) monitored.add(app.packageName) else monitored.remove(app.packageName)
+                    prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+                    render()
+                }
+            }
+            line.addView(sw)
+            line
+        }
+        if (found.isEmpty()) list.addView(info("No applications found", "Change the search text or filter.", MUTED))
     }
 
     /**
