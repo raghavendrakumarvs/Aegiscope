@@ -1090,7 +1090,7 @@ class MainActivity : AppCompatActivity() {
         val sync = card()
         val intervalHours = IocFeedRefreshScheduler.intervalHours(this)
         sync.addView(label("AUTOMATIC FEED UPDATES", 13, TEAL, true))
-        sync.addView(label("Background refresh interval: every $intervalHours hours. Android may delay scheduled work because of battery and network conditions.", 12, MUTED))
+        sync.addView(label("Feodo Tracker and optional abuse.ch feeds: every $intervalHours hours. CERT Polska: every 15 minutes when Android permits. Spamhaus DROP: no more than once per day. Android may delay background work.", 12, MUTED))
         secondary(sync, "Change update frequency") { chooseIocRefreshFrequency() }
         primary(sync, "Update threat intelligence") { requestIocRefresh() }
         content.addView(sync, params(0, 10))
@@ -1102,6 +1102,7 @@ class MainActivity : AppCompatActivity() {
             statuses.forEach { status ->
                 val item = card()
                 val title = when (status.feedId) {
+                    "cert-polska" -> "CERT Polska · phishing domains"
                     "threatfox" -> "ThreatFox · optional abuse.ch"
                     "urlhaus" -> "URLhaus · optional abuse.ch"
                     "feodo-tracker" -> "Feodo Tracker · botnet C2 addresses"
@@ -1117,6 +1118,9 @@ class MainActivity : AppCompatActivity() {
 
         content.addView(section("COMMUNITY SOURCE CREDITS"))
         val credits = card()
+        credits.addView(label("CERT Polska Warning List", 15, WHITE, true))
+        credits.addView(label("Phishing and fraudulent domains. The source permits use for any purpose, including commercial use. Aegiscope is an independent user and is not endorsed by CERT Polska or NASK.", 12, MUTED))
+        secondary(credits, "CERT Polska source, formats and usage policy") { openExternal("https://cert.pl/en/warning-list/") }
         credits.addView(label("Feodo Tracker", 15, WHITE, true))
         credits.addView(label("Recommended botnet command-and-control IP blocklist. Downloaded directly without an API key.", 12, MUTED))
         secondary(credits, "Feodo Tracker feed and terms") { openExternal("https://feodotracker.abuse.ch/blocklist/") }
@@ -1144,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
         note("Aegiscope has no remote VPN server and does not use analytics, advertising trackers or telemetry.")
         content.addView(section("DATA AND USAGE NOTES"))
         note("Network matching supports exact domains and IP addresses, plus IPv4/IPv6 network ranges from Spamhaus DROP. URL paths, file hashes and IP:port combinations are not matched by the current network monitor.")
-        note("Feodo Tracker recommended C2 IP indicators and Spamhaus DROP network ranges are updated directly from their providers. Spamhaus DROP is refreshed no more than once per day.")
+        note("CERT Polska Warning List domains are refreshed every 15 minutes when Android permits. The listed domain and its subdomains are matched; parent domains are not matched. Feodo Tracker updates follow the selected interval; Spamhaus DROP is refreshed no more than once per day.")
         note("Optional ThreatFox and URLhaus sources are added only when a personal abuse.ch key is configured. The default feeds work without credentials.")
         note("Feodo Tracker and Spamhaus DROP are direct community feeds with provider-specific usage and attribution terms. Optional ThreatFox/URLhaus API access may have separate fair-use and commercial terms.")
         note("A match is a threat-intelligence correlation, not proof that an application or device is compromised.")
