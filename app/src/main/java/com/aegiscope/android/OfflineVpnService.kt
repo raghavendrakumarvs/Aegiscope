@@ -284,13 +284,21 @@ class OfflineVpnService : VpnService() {
 
     private fun stopFirewall() {
         running.set(false)
-        try { firestackTunnel?.disconnect() } catch (_: Exception) {}
+        val tunnel = firestackTunnel
         firestackTunnel = null
         firestackBridge = null
-        try { vpnInterface?.close() } catch (_: Exception) {}
+        val descriptor = vpnInterface
         vpnInterface = null
+        packetThread?.interrupt()
         packetThread = null
-        saveState(false, emptySet(), "", false, "OFF")
+        try {
+            tunnel?.disconnect()
+        } catch (_: Exception) {
+            // Continue closing the Android TUN descriptor even if native teardown fails.
+        } finally {
+            try { descriptor?.close() } catch (_: Exception) {}
+            saveState(false, emptySet(), "", false, "OFF")
+        }
     }
 
     override fun onRevoke() {
