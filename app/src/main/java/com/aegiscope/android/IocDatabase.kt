@@ -244,8 +244,8 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
                     source = cursor.getString(cursor.getColumnIndexOrThrow("source")),
                     confidence = cursor.getString(cursor.getColumnIndexOrThrow("confidence")),
                     expiresAtEpochSeconds = if (cursor.isNull(expiryIndex)) null else cursor.getLong(expiryIndex),
-                    firstSeenEpochSeconds = cursor.getLong(cursor.getColumnIndexOrThrow("first_seen_epoch")),
-                    lastSeenEpochSeconds = cursor.getLong(cursor.getColumnIndexOrThrow("last_seen_epoch"))
+                    firstSeenEpochSeconds = cursor.getColumnIndexOrThrow("first_seen_epoch").let { if (cursor.isNull(it)) null else cursor.getLong(it) },
+                    lastSeenEpochSeconds = cursor.getColumnIndexOrThrow("last_seen_epoch").let { if (cursor.isNull(it)) null else cursor.getLong(it) }
                 )
             }
         }
