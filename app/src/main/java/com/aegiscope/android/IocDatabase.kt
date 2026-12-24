@@ -217,6 +217,12 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
 
     @Synchronized
     fun loadActiveIndicators(nowEpochSeconds: Long = System.currentTimeMillis() / 1000): List<ThreatIndicator> {
+        // Keep the local store bounded by removing indicators that have passed source expiry.
+        writableDatabase.delete(
+            "indicators",
+            "expires_at_epoch IS NOT NULL AND expires_at_epoch <= ?",
+            arrayOf(nowEpochSeconds.toString())
+        )
         val result = ArrayList<ThreatIndicator>()
         readableDatabase.query(
             "indicators",
