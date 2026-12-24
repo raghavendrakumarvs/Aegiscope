@@ -73,7 +73,16 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell appops set com.aegiscope.android ACTIVATE_VPN allow
             adb install -r probe/build/outputs/apk/debug/probe-debug.apk
+            set +e
             gradle --no-daemon :app:connectedDebugAndroidTest
+            test_status=$?
+            if [ "$test_status" -ne 0 ]; then
+              echo "Emulator test failed; checking whether process teardown releases the VPN."
+              adb shell am force-stop com.aegiscope.android
+              sleep 3
+              adb shell dumpsys connectivity | grep -E -A2 -B2 'VPN:com.aegiscope.android|tun0' || true
+            fi
+            exit "$test_status"
 
       - name: Upload emulator test reports
         if: always()
