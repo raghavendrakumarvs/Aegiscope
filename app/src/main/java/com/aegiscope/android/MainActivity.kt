@@ -1070,7 +1070,7 @@ class MainActivity : AppCompatActivity() {
         val configured = IocCredentialStore.hasKey(this)
         val credential = card()
         credential.addView(label("OPTIONAL ADVANCED SOURCES", 13, TEAL, true))
-        credential.addView(label(if (configured) "Personal Auth-Key configured and encrypted with Android Keystore." else "The built-in Feodo Tracker and Spamhaus feeds update automatically without an account or API key. You can optionally add your own abuse.ch key for additional ThreatFox and URLhaus intelligence.", 12, MUTED))
+        credential.addView(label(if (configured) "Optional personal abuse.ch key is saved encrypted with Android Keystore. This adds ThreatFox and URLhaus data." else "No key is needed for the built-in Feodo Tracker and Spamhaus feeds. Advanced users may add a personal abuse.ch key to include ThreatFox and URLhaus.", 12, MUTED))
         primary(credential, if (configured) "Replace abuse.ch API key" else "Add optional abuse.ch key") { configureAbuseKey() }
         if (configured) secondary(credential, "Remove saved API key") {
             IocCredentialStore.clear(this)
@@ -1123,8 +1123,11 @@ class MainActivity : AppCompatActivity() {
         credits.addView(label("Community malware-URL intelligence. Operated by abuse.ch in partnership with Spamhaus.", 12, MUTED))
         secondary(credits, "URLhaus website and API documentation") { openExternal("https://urlhaus.abuse.ch/api/") }
         credits.addView(label("Feodo Tracker", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
-        credits.addView(label("Additional abuse.ch community research source. Not currently counted as an active feed in this build.", 12, MUTED))
-        secondary(credits, "Feodo Tracker information") { openExternal("https://feodotracker.abuse.ch/") }
+        credits.addView(label("Recommended botnet command-and-control IP blocklist. Downloaded directly without an API key.", 12, MUTED))
+        secondary(credits, "Feodo Tracker feed and terms") { openExternal("https://feodotracker.abuse.ch/blocklist/") }
+        credits.addView(label("Spamhaus DROP", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+        credits.addView(label("High-confidence malicious IPv4/IPv6 network ranges. Credit to The Spamhaus Project; automated downloads are limited to once per day.", 12, MUTED))
+        secondary(credits, "Spamhaus DROP data and terms") { openExternal("https://www.spamhaus.org/blocklists/do-not-route-or-peer/") }
         content.addView(credits)
 
         content.addView(section("ADVANCED / MANUAL IMPORT"))
@@ -1141,7 +1144,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(section("DATA AND USAGE NOTES"))
         note("Network matching supports exact domains and IP addresses, plus IPv4/IPv6 ranges from Spamhaus DROP. URL paths, file hashes and IP:port combinations are not matched by the current network monitor.")
         note("Feodo Tracker recommended C2 IP indicators and Spamhaus DROP network ranges are updated directly from their providers. Spamhaus DROP is refreshed no more than once per day.")
-        note("URLhaus domain/IP matches are derived from currently online malware-distribution URLs in its recent export.")
+        note("Optional ThreatFox and URLhaus sources are added only when a personal abuse.ch key is configured. The default feeds work without credentials.")
         note("Feodo Tracker and Spamhaus DROP are direct community feeds with provider-specific usage and attribution terms. Optional ThreatFox/URLhaus API access may have separate fair-use and commercial terms.")
         note("A match is a threat-intelligence correlation, not proof that an application or device is compromised.")
     }
@@ -1190,12 +1193,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestIocRefresh() {
-        if (!IocCredentialStore.hasKey(this)) {
-            configureAbuseKey()
-            return
-        }
         IocFeedRefreshScheduler.refreshNow(this)
-        toast("IOC feed update queued. Check Feed Status for the result.")
+        toast("Threat-intelligence update queued. Built-in community feeds do not need an account or API key.")
         content.postDelayed({ if (!isFinishing && !isDestroyed) render() }, 1800)
     }
 
