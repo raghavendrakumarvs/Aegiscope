@@ -18,6 +18,7 @@ data class NetworkObservationEvent(
     val type: NetworkEventType,
     val timestampEpochMillis: Long,
     val packageName: String? = null,
+    val packageNames: List<String> = emptyList(),
     val uid: Int? = null,
     val attributionConfidence: AttributionConfidence = AttributionConfidence.UNKNOWN,
     val protocol: String? = null,
@@ -143,5 +144,27 @@ class TcpFlowTracker(
                 iterator.remove()
             } else break
         }
+    }
+}
+
+
+/** Bounded in-memory journal. Persistence and user-controlled retention are a later milestone. */
+object NetworkEventStore {
+    private const val MAX_EVENTS = 2500
+    private val lock = Any()
+    private val events = ArrayDeque<NetworkObservationEvent>()
+
+    fun add(event: NetworkObservationEvent) {
+        synchronized(lock) {
+            events.addLast(event)
+            while (events.size > MAX_EVENTS) events.removeFirst()
+        }
+    }
+
+    fun snapshot(limit: Int = 500): List<NetworkObservationEvent> =
+        synchronized(lock) { events.toList().takeLast(limit.coerceIn(0, MAX_EVENTS)) }
+
+    fun clear() {
+        synchronized(lock) { events.clear() }
     }
 }
