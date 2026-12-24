@@ -178,9 +178,22 @@ class MainActivity : AppCompatActivity() {
         content.addView(hero, params(14, 16))
         content.addView(section("NETWORK PROTECTION"))
         val on = active()
+        val mode = prefs.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
         val status = card()
-        status.addView(label(if (on) "●  Network blocking active" else "○  VPN protection inactive", 18, if (on) TEAL else AMBER, true))
-        status.addView(label(if (on) "Aegiscope is blocking network traffic for selected applications." else "Select the applications you want to restrict in Network protection. Other apps are not selected for blocking.", 13, MUTED))
+        status.addView(label(
+            when (mode) {
+                "MONITOR" -> "●  App network monitoring active"
+                "FIREWALL" -> "●  Network blocking active"
+                else -> "○  VPN protection inactive"
+            }, 18, if (on) TEAL else AMBER, true
+        ))
+        status.addView(label(
+            when (mode) {
+                "MONITOR" -> "Aegiscope is forwarding selected-app traffic and recording visible connection and DNS metadata."
+                "FIREWALL" -> "Aegiscope is blocking network traffic for selected applications."
+                else -> "Select apps to monitor or restrict in Network protection."
+            }, 13, MUTED
+        ))
         secondary(status, "Open network protection") { tab = "Protect"; render() }
         content.addView(status)
         content.addView(section("ABOUT THE ASSESSMENT"))
@@ -704,12 +717,16 @@ class MainActivity : AppCompatActivity() {
         note("Reviews installed applications and their declared sensitive permissions.")
         note("Separates known AI package matches, probable app-name signals, and AI/ML SDK indicators exposed in app manifest components or metadata.")
         note("Shows special-access indicators and an explainable access-footprint score.")
-        note("Provides selected-app network blocking through Android's local VPN interface.")
+        note("Provides selected-app network blocking and a separate selected-app monitoring mode through Android's local VPN interface.")
+        note("Monitor mode forwards selected-app traffic through Firestack and records connection metadata and DNS queries visible to the VPN engine.")
         content.addView(section("IMPORTANT LIMITATIONS"))
         note("AI classification is evidence-based but incomplete. Manifest SDK indicators do not prove active use, and package matches do not verify publisher signatures.")
         note("Per-app Wi-Fi and mobile data totals are available for the last 30 days when Android Usage Access is granted. Android may delay or round these statistics.")
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
+        note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
+        note("The 2.0 proof of concept does not yet include persistent IOC storage or feed updates; live IOC matching is not available until indicators are loaded.")
+        note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
     }
 
     private fun settingCard(symbol: String, title: String, description: String, click: () -> Unit) {
