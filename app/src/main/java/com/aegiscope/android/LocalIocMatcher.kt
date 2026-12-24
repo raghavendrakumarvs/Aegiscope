@@ -52,7 +52,13 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
 
     fun matchDomain(domain: String, nowEpochSeconds: Long = System.currentTimeMillis() / 1000): IndicatorMatch? {
         val normalized = normalize(IndicatorType.DOMAIN, domain) ?: return null
-        val indicator = domains[normalized] ?: return null
+        val indicator = domains[normalized] ?: run {
+            val labels = normalized.split('.')
+            (1 until labels.size).asSequence()
+                .map { labels.drop(it).joinToString(".") }
+                .mapNotNull { domains[it] }
+                .firstOrNull { it.category == "cert-pl-warning-list" }
+        } ?: return null
         if (indicator.expiresAtEpochSeconds?.let { it <= nowEpochSeconds } == true) return null
         return IndicatorMatch(indicator, normalized)
     }
