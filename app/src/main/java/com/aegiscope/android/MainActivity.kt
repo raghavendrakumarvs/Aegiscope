@@ -41,10 +41,11 @@ class MainActivity : AppCompatActivity() {
     private var filter = "All"
     private var protectQuery = ""
     private var protectFilter = "All apps"
+    private var emergencyModeRequested = false
     private val prefs by lazy { getSharedPreferences("aegiscope_settings", MODE_PRIVATE) }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) startFirewall()
+        if (it.resultCode == Activity.RESULT_OK) startFirewall(emergencyModeRequested)
         else toast("VPN permission was not granted.")
         render()
     }
@@ -72,8 +73,7 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(0, bars.top, 0, maxOf(bars.bottom, ime.bottom))
+            view.setPadding(0, bars.top, 0, 0)
             insets
         }
         val header = LinearLayout(this).apply {
@@ -109,11 +109,17 @@ class MainActivity : AppCompatActivity() {
         root.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(dp(6), dp(5), dp(6), dp(5)); setBackgroundColor(SURFACE); tag = "bottom_nav"
-            minimumHeight = dp(68)
+            setPadding(dp(6), dp(4), dp(6), dp(4)); setBackgroundColor(SURFACE); tag = "bottom_nav"
+            minimumHeight = dp(76)
         }
         root.addView(nav)
         setContentView(root)
+        val bottomNav = root.findViewWithTag<LinearLayout>("bottom_nav")
+        ViewCompat.setOnApplyWindowInsetsListener(bottomNav) { view, insets ->
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(dp(6), dp(4), dp(6), dp(4) + bottom)
+            insets
+        }
         render()
     }
 
@@ -132,12 +138,13 @@ class MainActivity : AppCompatActivity() {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 background = rounded(if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL_DARK else Color.TRANSPARENT, 16)
-                setPadding(dp(5), dp(5), dp(5), dp(5))
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                minimumHeight = dp(66)
                 setOnClickListener { tab = pair.first; render() }
             }
-            item.addView(label(pair.second, 23, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, true))
-            item.addView(label(pair.first, 11, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings"))
-            nav.addView(item, LinearLayout.LayoutParams(0, dp(58), 1f))
+            item.addView(label(pair.second, 21, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, true).apply { gravity = Gravity.CENTER })
+            item.addView(label(pair.first, 10, if (tab == pair.first || (tab == "About" && pair.first == "Settings")) TEAL else MUTED, tab == pair.first || tab == "About" && pair.first == "Settings").apply { gravity = Gravity.CENTER; maxLines = 1 })
+            nav.addView(item, LinearLayout.LayoutParams(0, dp(66), 1f))
         }
     }
 
@@ -173,8 +180,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun metric(parent: LinearLayout, title: String, value: Int) {
-        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(9), dp(9), dp(4), dp(9)); background = rounded(BG, 13) }
-        v.addView(label(value.toString(), 22, WHITE, true)); v.addView(label(title, 10, MUTED))
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(9), dp(5), dp(9)); background = rounded(BG, 13) }
+        v.addView(label(value.toString(), 22, WHITE, true).apply { gravity = Gravity.CENTER })
+        v.addView(label(title, 10, MUTED).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
         parent.addView(v, LinearLayout.LayoutParams(0, dp(68), 1f).apply { marginEnd = dp(5) })
     }
 
@@ -343,7 +351,13 @@ class MainActivity : AppCompatActivity() {
         status.addView(label(if (on) "Protection is active" else "VPN protection is inactive", 20, if (on) TEAL else AMBER, true))
         status.addView(label("Block network access for selected applications using a local VPN. Other apps can continue using the internet normally.", 13, MUTED))
         content.addView(status, params(8, 10))
-        content.addView(info("Important", "This blocks network traffic routed through the VPN. It does not prevent local data access and is not a complete privacy solution.", AMBER), params(0, 14))
+        content.addView(info("Important", "Selective mode blocks only selected apps. Emergency mode routes all other device applications into the local tunnel and drops their traffic. Neither mode prevents local data access.", AMBER), params(0, 14))
+        val emergency = card()
+        emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
+        emergency.addView(label("Block network access for all applications", 15, WHITE, true))
+        emergency.addView(label("This can interrupt internet access across the device, including messaging, browsing and background services. Aegiscope itself remains available to stop protection.", 12, MUTED))
+        secondary(emergency, "Activate emergency block-all") { confirmEmergencyMode() }
+        content.addView(emergency, params(0, 14))
         content.addView(row(label("SELECT APPS TO BLOCK", 12, TEAL, true),
             label(blocked.size.toString() + " selected", 12, MUTED, true)))
         content.addView(label("Choose the apps whose network connectivity you want Aegiscope to restrict.", 12, MUTED))
@@ -506,7 +520,6 @@ class MainActivity : AppCompatActivity() {
         about.addView(label("Application intelligence · Privacy · Network protection", 13, MUTED).apply { gravity = Gravity.CENTER })
         val site = label("0sn1s.in", 13, TEAL, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://0sn1s.in"))) } }
         about.addView(site)
-        about.addView(label("A product conceptualised and developed by Raghavendra Kumar VS.", 12, MUTED).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), 0) })
         content.addView(about, params(14, 14))
         content.addView(section("WHAT AEGISCOPE DOES"))
         note("Reviews installed applications and their declared sensitive permissions.")
@@ -537,14 +550,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareFirewall() {
         if (blocked.isEmpty()) { toast("Select at least one application."); return }
-        val intent = VpnService.prepare(this)
-        if (intent != null) vpnPermission.launch(intent) else startFirewall()
+        emergencyModeRequested = false
+        requestVpnPermissionOrStart()
     }
 
-    private fun startFirewall() {
+    private fun confirmEmergencyMode() {
+        AlertDialog.Builder(this)
+            .setTitle("Activate emergency block-all?")
+            .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. Keep Aegiscope open so you can stop the mode. Continue?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Block all apps") { _, _ ->
+                emergencyModeRequested = true
+                requestVpnPermissionOrStart()
+            }.show()
+    }
+
+    private fun requestVpnPermissionOrStart() {
+        val intent = VpnService.prepare(this)
+        if (intent != null) vpnPermission.launch(intent) else startFirewall(emergencyModeRequested)
+    }
+
+    private fun startFirewall(emergency: Boolean = false) {
         val intent = Intent(this, OfflineVpnService::class.java).apply {
             action = OfflineVpnService.ACTION_START
             putStringArrayListExtra(OfflineVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(blocked))
+            putExtra(OfflineVpnService.EXTRA_EMERGENCY_MODE, emergency)
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent) else startService(intent)
