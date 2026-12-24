@@ -153,7 +153,13 @@ class OfflineVpnService : VpnService() {
             vpnInterface = builder.establish()
                 ?: throw IllegalStateException("Android did not establish the monitoring VPN interface.")
 
-            val bridge = AegiscopeFirestackBridge(this, accepted, LocalIocMatcher(emptyList()))
+            val iocDatabase = IocDatabase(this)
+            val activeIndicators = try {
+                iocDatabase.loadActiveIndicators()
+            } finally {
+                iocDatabase.close()
+            }
+            val bridge = AegiscopeFirestackBridge(this, accepted, LocalIocMatcher(activeIndicators))
             firestackBridge = bridge
             duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
             val tunnel = Intra.connect3(duplicatedTun!!.fd.toLong(), 1500L, bridge)
