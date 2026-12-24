@@ -3,6 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val sharedDebugKeystorePath = System.getenv("AEGISCOPE_DEBUG_KEYSTORE_PATH")
+val sharedDebugStorePassword = System.getenv("AEGISCOPE_DEBUG_STORE_PASSWORD")
+val sharedDebugKeyAlias = System.getenv("AEGISCOPE_DEBUG_KEY_ALIAS")
+val sharedDebugKeyPassword = System.getenv("AEGISCOPE_DEBUG_KEY_PASSWORD")
+val hasSharedDebugSigning = !sharedDebugKeystorePath.isNullOrBlank() &&
+    !sharedDebugStorePassword.isNullOrBlank() &&
+    !sharedDebugKeyAlias.isNullOrBlank() &&
+    !sharedDebugKeyPassword.isNullOrBlank()
+
 android {
     buildFeatures {
         buildConfig = true
@@ -19,7 +28,24 @@ android {
         versionName = "2.0"
     }
 
+    signingConfigs {
+        if (hasSharedDebugSigning) {
+            create("sharedDebug") {
+                storeFile = file(sharedDebugKeystorePath!!)
+                storePassword = sharedDebugStorePassword
+                keyAlias = sharedDebugKeyAlias
+                keyPassword = sharedDebugKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            // Shared signing identity lets Android install later CI debug APKs as updates.
+            if (hasSharedDebugSigning) {
+                signingConfig = signingConfigs.getByName("sharedDebug")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
