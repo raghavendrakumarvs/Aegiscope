@@ -9,26 +9,37 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import com.celzero.firestack.intra.Intra
+import com.celzero.firestack.intra.Tunnel
 import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 class OfflineVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.aegiscope.android.action.START_FIREWALL"
+        const val ACTION_START_MONITOR = "com.aegiscope.android.action.START_MONITOR"
         const val ACTION_STOP = "com.aegiscope.android.action.STOP_FIREWALL"
         const val EXTRA_BLOCKED_PACKAGES = "blocked_packages"
+        const val EXTRA_MONITORED_PACKAGES = "monitored_packages"
         const val EXTRA_EMERGENCY_MODE = "emergency_mode"
         const val PREFS = "aegiscope_firewall"
         const val KEY_ACTIVE = "active"
         const val KEY_ACTIVE_PACKAGES = "active_packages"
         const val KEY_EMERGENCY = "emergency_mode"
+        const val KEY_MODE = "mode"
         const val KEY_ERROR = "last_error"
         private const val CHANNEL_ID = "aegiscope_firewall"
         private const val NOTIFICATION_ID = 4101
+        private const val IPV4_TUN_ADDRESS = "10.111.222.1"
+        private const val IPV4_TUN_DNS = "10.111.222.3"
+        private const val IPV6_TUN_ADDRESS = "fd66:f83a:c650::1"
+        private const val IPV6_TUN_DNS = "fd66:f83a:c650::3"
     }
 
     private var vpnInterface: ParcelFileDescriptor? = null
     private var packetThread: Thread? = null
+    private var firestackTunnel: Tunnel? = null
+    private var firestackBridge: AegiscopeFirestackBridge? = null
     private val running = AtomicBoolean(false)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -37,6 +48,10 @@ class OfflineVpnService : VpnService() {
                 val packages = intent.getStringArrayListExtra(EXTRA_BLOCKED_PACKAGES).orEmpty()
                 val emergency = intent.getBooleanExtra(EXTRA_EMERGENCY_MODE, false)
                 startFirewall(packages, emergency)
+            }
+            ACTION_START_MONITOR -> {
+                val packages = intent.getStringArrayListExtra(EXTRA_MONITORED_PACKAGES).orEmpty()
+                startMonitor(packages)
             }
             ACTION_STOP -> {
                 stopFirewall()
@@ -68,7 +83,7 @@ class OfflineVpnService : VpnService() {
 
             val accepted = linkedSetOf<String>()
             if (!emergency) {
-                requestedPackages.distinct().forEach { packageName ->
+                requestedPackages.distinct().filter { it != this.packageName }.forEach { packageName ->
                     try {
                         builder.addAllowedApplication(packageName)
                         accepted.add(packageName)
@@ -86,11 +101,82 @@ class OfflineVpnService : VpnService() {
 
             running.set(true)
             startPacketDropLoop(vpnInterface!!)
-            saveState(true, accepted, "", emergency)
+            saveState(true, accepted, "", emergency, "FIREWALL")
             updateNotification(if (emergency) "EMERGENCY MODE: blocking all application network traffic" else "Blocking network access for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
             stopFirewall()
             saveState(false, emptySet(), error.message ?: "Unable to start the local firewall.")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    /**
+     * Starts a separate passive-monitor mode using Firestack's userspace TCP/UDP stack.
+     * Only selected packages are routed into this VPN. Unlike firewall mode, packets are
+     * forwarded to the underlying network after the bridge records metadata.
+     */
+    private fun startMonitor(requestedPackages: List<String>) {
+        stopFirewall()
+        if (requestedPackages.isEmpty()) {
+            saveState(false, emptySet(), "Select at least one application to monitor.")
+            stopSelf()
+            return
+        }
+
+        var duplicatedTun: ParcelFileDescriptor? = null
+        try {
+            startAsForeground()
+            val builder = Builder()
+                .setSession("Aegiscope network monitor")
+                .setMtu(1500)
+                .addAddress(IPV4_TUN_ADDRESS, 24)
+                .addRoute("0.0.0.0", 0)
+                .addAddress(IPV6_TUN_ADDRESS, 120)
+                .addRoute("::", 0)
+                .addDnsServer(IPV4_TUN_DNS)
+                .addDnsServer(IPV6_TUN_DNS)
+
+            val accepted = linkedSetOf<String>()
+            requestedPackages.distinct().filter { it != this.packageName }.forEach { packageName ->
+                try {
+                    builder.addAllowedApplication(packageName)
+                    accepted.add(packageName)
+                } catch (_: Exception) {
+                    // Package may have been removed or may not be eligible for this VPN.
+                }
+            }
+            if (accepted.isEmpty()) {
+                throw IllegalStateException("Android did not accept any selected applications.")
+            }
+
+            vpnInterface = builder.establish()
+                ?: throw IllegalStateException("Android did not establish the monitoring VPN interface.")
+
+            val iocDatabase = IocDatabase(this)
+            val activeIndicators = try {
+                iocDatabase.loadActiveIndicators()
+            } finally {
+                iocDatabase.close()
+            }
+            val bridge = AegiscopeFirestackBridge(this, accepted, LocalIocMatcher(activeIndicators))
+            firestackBridge = bridge
+            duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
+            val tunnel = Intra.connect3(duplicatedTun!!.fd.toLong(), 1500L, bridge)
+            firestackTunnel = tunnel
+            if (!tunnel.isConnected) {
+                throw IllegalStateException("Firestack did not establish the forwarding tunnel.")
+            }
+            // Firestack duplicates the descriptor during Connect3; close our duplicate.
+            duplicatedTun.close()
+            duplicatedTun = null
+
+            saveState(true, accepted, "", false, "MONITOR")
+            updateNotification("Monitoring network metadata for ${accepted.size} selected app(s)")
+        } catch (error: Exception) {
+            try { duplicatedTun?.close() } catch (_: Exception) {}
+            stopFirewall()
+            saveState(false, emptySet(), error.message ?: "Unable to start network monitoring.")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -102,10 +188,10 @@ class OfflineVpnService : VpnService() {
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Aegiscope firewall",
+                    "Aegiscope network protection",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Shows when Aegiscope is enforcing selected application network blocks."
+                    description = "Shows when Aegiscope is blocking or monitoring selected application network traffic."
                 }
             )
         }
@@ -116,7 +202,7 @@ class OfflineVpnService : VpnService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = buildNotification("Starting local firewall", openApp)
+        val notification = buildNotification("Starting network protection", openApp)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 NOTIFICATION_ID,
@@ -132,7 +218,7 @@ class OfflineVpnService : VpnService() {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_aegiscope)
-                .setContentTitle("Aegiscope firewall")
+                .setContentTitle("Aegiscope network protection")
                 .setContentText(message)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
@@ -141,7 +227,7 @@ class OfflineVpnService : VpnService() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("Aegiscope firewall")
+                .setContentTitle("Aegiscope network protection")
                 .setContentText(message)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
@@ -168,8 +254,7 @@ class OfflineVpnService : VpnService() {
                     while (running.get()) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        // Intentionally discard every packet read from the TUN interface.
-                        // No packet is forwarded, proxied, inspected, or uploaded.
+                        // Firewall mode intentionally discards every packet.
                     }
                 }
             } catch (_: Exception) {
@@ -181,24 +266,31 @@ class OfflineVpnService : VpnService() {
         }
     }
 
-    private fun saveState(active: Boolean, packages: Set<String>, error: String, emergency: Boolean = false) {
+    private fun saveState(
+        active: Boolean,
+        packages: Set<String>,
+        error: String,
+        emergency: Boolean = false,
+        mode: String = "OFF"
+    ) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, active)
             .putStringSet(KEY_ACTIVE_PACKAGES, packages)
             .putBoolean(KEY_EMERGENCY, active && emergency)
+            .putString(KEY_MODE, if (active) mode else "OFF")
             .putString(KEY_ERROR, error)
             .apply()
     }
 
     private fun stopFirewall() {
         running.set(false)
-        try {
-            vpnInterface?.close()
-        } catch (_: Exception) {
-        }
+        try { firestackTunnel?.disconnect() } catch (_: Exception) {}
+        firestackTunnel = null
+        firestackBridge = null
+        try { vpnInterface?.close() } catch (_: Exception) {}
         vpnInterface = null
         packetThread = null
-        saveState(false, emptySet(), "", false)
+        saveState(false, emptySet(), "", false, "OFF")
     }
 
     override fun onRevoke() {
