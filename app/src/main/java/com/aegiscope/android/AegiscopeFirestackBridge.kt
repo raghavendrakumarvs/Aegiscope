@@ -1,0 +1,274 @@
+package com.aegiscope.android
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import com.celzero.firestack.backend.Backend
+import com.celzero.firestack.backend.DNSOpts
+import com.celzero.firestack.backend.DNSSummary
+import com.celzero.firestack.backend.DomainOpts
+import com.celzero.firestack.backend.ServerSummary
+import com.celzero.firestack.backend.Tab
+import com.celzero.firestack.intra.Bridge
+import com.celzero.firestack.intra.FlowSummary
+import com.celzero.firestack.intra.Mark
+import com.celzero.firestack.intra.PreMark
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Firestack callback bridge for selected-app monitoring.
+ * Firestack owns forwarding; this bridge observes flow and DNS callbacks.
+ */
+class AegiscopeFirestackBridge(
+    private val vpnService: VpnService,
+    private val selectedPackages: Set<String>,
+    private val iocMatcher: LocalIocMatcher
+) : Bridge {
+    private val connectivity = vpnService.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val ownerResolver = FlowOwnerResolver(vpnService)
+    private val activeFlows = ConcurrentHashMap<String, NetworkObservationEvent>()
+    private val packageCache = ConcurrentHashMap<Int, List<String>>()
+
+    override fun bind4(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
+    override fun bind6(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
+
+    override fun protect(who: String?, fd: Long) {
+        try { vpnService.protect(fd.toInt()) } catch (_: Exception) { }
+    }
+
+    private fun bindToActiveNetwork(fd: Long) {
+        protect(null, fd)
+        val network = connectivity.activeNetwork ?: return
+        var descriptor: ParcelFileDescriptor? = null
+        try {
+            descriptor = ParcelFileDescriptor.fromFd(fd.toInt())
+            network.bindSocket(descriptor.fileDescriptor)
+        } catch (_: Exception) {
+            // Keep the socket protected even if no active Network can be bound.
+        } finally {
+            try { descriptor?.close() } catch (_: Exception) {}
+        }
+    }
+
+    override fun preflow(protocol: Int, uid: Int, cid: String, src: String?, dst: String?): PreMark {
+        val resolvedUid = if (uid >= 0) uid else resolveUid(protocol, src, dst) ?: -1
+        return PreMark().apply {
+            this.uid = resolvedUid.toString()
+            this.isUidSelf = false
+        }
+    }
+
+    override fun flow(
+        protocol: Int, uid: Int, cid: String, src: String?, dst: String?,
+        realIps: String?, domains: String?, probableDomains: String?,
+        blocklists: String?, isAlg: Boolean
+    ): Mark {
+        val endpoint = parseEndpoint(dst)
+        val uidValue = uid.takeIf { it >= 0 }
+        val packages = packagesForUid(uidValue)
+        val knownDomains = csv(domains)
+        val realAddresses = csv(realIps).filter(::looksLikeIp)
+        val destinationIp = endpoint?.first?.takeIf(::looksLikeIp) ?: realAddresses.firstOrNull()
+        val protocolName = when (protocol) {
+            6 -> "TCP"
+            17 -> "UDP"
+            1, 58 -> "ICMP"
+            else -> "IP($protocol)"
+        }
+        val event = NetworkObservationEvent(
+            type = if (protocol == 17) NetworkEventType.DATAGRAM_OBSERVED else NetworkEventType.CONNECTION_ATTEMPT_OBSERVED,
+            timestampEpochMillis = System.currentTimeMillis(),
+            packageName = packages.singleOrNull(),
+            packageNames = packages,
+            uid = uidValue,
+            attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
+            protocol = protocolName,
+            destinationIp = destinationIp,
+            destinationPort = endpoint?.second,
+            answerIps = realAddresses,
+            evidence = buildString {
+                append("Firestack flow callback; route decision requested.")
+                if (isAlg) append(" Destination uses an algorithmic address.")
+                if (knownDomains.isNotEmpty()) append(" Domain correlation: ${knownDomains.joinToString()}.")
+                if (probableDomains.orEmpty().isNotBlank()) append(" Probable domain hints: $probableDomains.")
+                if (blocklists.orEmpty().isNotBlank()) append(" Resolver blocklist context: $blocklists.")
+                if (packages.isEmpty()) append(" App identity is unresolved; selected-app group only.")
+            }
+        )
+        NetworkEventStore.add(event)
+        if (protocol == 6) activeFlows[cid] = event
+        knownDomains.forEach { matchDomain(it, event) }
+        (realAddresses + listOfNotNull(destinationIp)).distinct().forEach { matchIp(it, event) }
+
+        return Mark().apply {
+            pidcsv = Backend.Exit
+            this.cid = cid
+            this.uid = uidValue?.toString() ?: "-1"
+        }
+    }
+
+    override fun inflow(protocol: Int, recvdUid: Int, cid: String, src: String?, dst: String?): Mark =
+        Mark().apply {
+            pidcsv = Backend.Block
+            this.cid = cid
+            this.uid = recvdUid.toString()
+        }
+
+    override fun flowing(mark: Mark?) {}
+
+    override fun postflow(summary: FlowSummary?) {
+        if (summary == null) return
+        val start = activeFlows.remove(summary.id) ?: return
+        if (summary.proto.equals("tcp", ignoreCase = true) && summary.rtt > 0) {
+            NetworkEventStore.add(
+                start.copy(
+                    type = NetworkEventType.CONNECTION_ESTABLISHED,
+                    timestampEpochMillis = System.currentTimeMillis(),
+                    evidence = "Firestack reported a TCP SYN/ACK round-trip (${summary.rtt} ms); " +
+                        "flow closed after ${summary.duration} ms, uploaded ${summary.tx} bytes, " +
+                        "downloaded ${summary.rx} bytes. ${summary.msg}"
+                )
+            )
+        }
+    }
+
+    override fun onPrequery(origin: String, fid: String, uid: String, domain: String, qtyp: Int): DomainOpts? = null
+
+    override fun onQuery(origin: String, fid: String, uid: String, domain: String, qtyp: Int): DNSOpts {
+        val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
+        val packages = packagesForUid(uidValue)
+        val event = NetworkObservationEvent(
+            type = NetworkEventType.DNS_QUERY_OBSERVED,
+            timestampEpochMillis = System.currentTimeMillis(),
+            packageName = packages.singleOrNull(),
+            packageNames = packages,
+            uid = uidValue,
+            attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
+            protocol = "DNS",
+            dnsName = domain,
+            dnsRecordType = qtyp,
+            evidence = "Firestack DNS query callback; origin=$origin, flow=$fid."
+        )
+        NetworkEventStore.add(event)
+        matchDomain(domain, event)
+        return DNSOpts().apply { this.uid = uid }
+    }
+
+    override fun onUpstreamAnswer(
+        id: String, fid: String, summary: DNSSummary, receivedOptions: DNSOpts, ipCsv: String
+    ): DNSOpts = receivedOptions
+
+    override fun onResponse(summary: DNSSummary?) {
+        if (summary == null) return
+        val uidValue = summary.uid.toIntOrNull()?.takeIf { it >= 0 }
+        val packages = packagesForUid(uidValue)
+        val answerIps = csv(summary.rData).filter(::looksLikeIp)
+        val event = NetworkObservationEvent(
+            type = NetworkEventType.DNS_RESPONSE_OBSERVED,
+            timestampEpochMillis = System.currentTimeMillis(),
+            packageName = packages.singleOrNull(),
+            packageNames = packages,
+            uid = uidValue,
+            attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
+            protocol = "DNS",
+            dnsName = summary.qName,
+            dnsRecordType = summary.qType,
+            answerIps = answerIps,
+            evidence = "Firestack DNS response; server=${summary.server}, rcode=${summary.rCode}, " +
+                "status=${summary.status}, latency=${summary.latency} s, cached=${summary.cached}."
+        )
+        NetworkEventStore.add(event)
+        summary.qName.takeIf { it.isNotBlank() }?.let { matchDomain(it, event) }
+        answerIps.forEach { matchIp(it, event) }
+    }
+
+    override fun svcRoute(
+        sid: String, pid: String, cid: String, network: String, sipport: String, dipport: String
+    ): Tab = Tab().apply {
+        this.cid = cid
+        this.block = true
+    }
+
+    override fun onSvcComplete(summary: ServerSummary?) {}
+    override fun onProxiesStopped() {}
+    override fun onProxyAdded(id: String?, handle: String) {}
+    override fun onProxyRemoved(id: String?, handle: String) {}
+    override fun onProxyStopped(id: String?, handle: String) {}
+    override fun onProxyUpdated(id: String, handle: String) {}
+    override fun onDNSAdded(id: String?) {}
+    override fun onDNSRemoved(id: String?) {}
+    override fun onDNSStopped() {}
+
+    private fun resolveUid(protocol: Int, src: String?, dst: String?): Int? {
+        val local = parseEndpoint(src) ?: return null
+        val remote = parseEndpoint(dst) ?: return null
+        val transport = when (protocol) {
+            6 -> IpTransport.TCP
+            17 -> IpTransport.UDP
+            else -> return null
+        }
+        return ownerResolver.resolve(transport, local.first, local.second, remote.first, remote.second).uid
+    }
+
+    private fun packagesForUid(uid: Int?): List<String> {
+        if (uid == null) return selectedPackages.sorted()
+        return packageCache.getOrPut(uid) {
+            vpnService.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+                .filter { it in selectedPackages }
+                .sorted()
+        }
+    }
+
+    private fun matchDomain(domain: String, source: NetworkObservationEvent) {
+        val match = iocMatcher.matchDomain(domain) ?: return
+        NetworkEventStore.add(source.copy(
+            type = NetworkEventType.IOC_MATCH,
+            timestampEpochMillis = System.currentTimeMillis(),
+            indicatorType = IndicatorType.DOMAIN,
+            indicatorValue = match.indicator.value,
+            indicatorSource = match.indicator.source,
+            evidence = "Exact local domain IOC match: ${match.indicator.value}; category=${match.indicator.category}; severity=${match.indicator.severity}."
+        ))
+    }
+
+    private fun matchIp(address: String, source: NetworkObservationEvent) {
+        val match = iocMatcher.matchIp(address) ?: return
+        NetworkEventStore.add(source.copy(
+            type = NetworkEventType.IOC_MATCH,
+            timestampEpochMillis = System.currentTimeMillis(),
+            indicatorType = match.indicator.type,
+            indicatorValue = match.indicator.value,
+            indicatorSource = match.indicator.source,
+            evidence = "Exact local IP IOC match: ${match.indicator.value}; category=${match.indicator.category}; severity=${match.indicator.severity}."
+        ))
+    }
+
+    private fun parseEndpoint(raw: String?): Pair<String, Int>? {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        val host: String
+        val portText: String
+        if (value.startsWith("[")) {
+            val end = value.indexOf("]:")
+            if (end <= 1) return null
+            host = value.substring(1, end)
+            portText = value.substring(end + 2)
+        } else {
+            val separator = value.lastIndexOf(':')
+            if (separator <= 0) return null
+            host = value.substring(0, separator)
+            portText = value.substring(separator + 1)
+        }
+        val port = portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        if (!looksLikeIp(host)) return null
+        return host to port
+    }
+
+    private fun csv(value: String?): List<String> =
+        value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun looksLikeIp(value: String): Boolean =
+        value.isNotBlank() && (value.contains(':') ||
+            (value.all { it.isDigit() || it == '.' } && value.count { it == '.' } == 3))
+}
