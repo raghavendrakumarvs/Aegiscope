@@ -34,7 +34,7 @@ object DnsWireParser {
             var cursor = offset + 12
             val questions = ArrayList<DnsQuestion>(questionCount)
             repeat(questionCount) {
-                val name = readName(data, cursor, end) ?: return null
+                val name = readName(data, cursor, end, offset) ?: return null
                 cursor = name.nextOffset
                 if (cursor + 4 > end) return null
                 questions += DnsQuestion(name.value, u16(data, cursor), u16(data, cursor + 2))
@@ -56,7 +56,7 @@ object DnsWireParser {
                 val value = when {
                     type == 1 && rdLength == 4 -> InetAddress.getByAddress(data.copyOfRange(rdata, rdataEnd)).hostAddress
                     type == 28 && rdLength == 16 -> InetAddress.getByAddress(data.copyOfRange(rdata, rdataEnd)).hostAddress
-                    type == 5 -> readName(data, rdata, end)?.value ?: ""
+                    type == 5 -> readName(data, rdata, end, offset)?.value ?: ""
                     else -> ""
                 }
                 if (value.isNotEmpty()) answers += DnsAnswer(name.value, type, recordClass, ttl, value)
@@ -72,7 +72,7 @@ object DnsWireParser {
 
     private data class DecodedName(val value: String, val nextOffset: Int)
 
-    private fun readName(data: ByteArray, start: Int, messageEnd: Int): DecodedName? {
+    private fun readName(data: ByteArray, start: Int, messageEnd: Int, messageBase: Int): DecodedName? {
         if (start < 0 || start >= messageEnd) return null
         val labels = ArrayList<String>()
         val visited = HashSet<Int>()
@@ -89,8 +89,8 @@ object DnsWireParser {
                 }
                 (size and 0xc0) == 0xc0 -> {
                     if (cursor + 1 >= messageEnd || ++jumps > 16) return null
-                    val pointer = ((size and 0x3f) shl 8) or (data[cursor + 1].toInt() and 0xff)
-                    if (pointer >= messageEnd || !visited.add(pointer)) return null
+                    val pointer = messageBase + (((size and 0x3f) shl 8) or (data[cursor + 1].toInt() and 0xff))
+                    if (pointer < messageBase || pointer >= messageEnd || !visited.add(pointer)) return null
                     if (nextOffset < 0) nextOffset = cursor + 2
                     cursor = pointer
                 }
