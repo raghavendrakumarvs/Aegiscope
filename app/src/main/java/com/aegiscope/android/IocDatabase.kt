@@ -125,6 +125,63 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
         return normalized.size
     }
 
+    /**
+     * Incrementally merges a provider delta without deleting older, still-valid indicators.
+     * ThreatFox's recent-IOC API is a rolling seven-day window, so replacing the
+     * complete snapshot on every run would discard older indicators prematurely.
+     */
+    @Synchronized
+    fun mergeFeed(
+        feedId: String,
+        indicators: List<ThreatIndicator>,
+        revision: String?,
+        nowEpochSeconds: Long = System.currentTimeMillis() / 1000
+    ): Int {
+        require(feedId.isNotBlank()) { "Feed identifier is required." }
+        require(indicators.isNotEmpty()) { "Refusing to merge an empty indicator set." }
+        val normalized = indicators.map { indicator ->
+            val value = LocalIocMatcher.normalize(indicator.type, indicator.value)
+                ?: throw IllegalArgumentException("Invalid ${indicator.type} indicator: ${indicator.value}")
+            indicator.copy(value = value, source = indicator.source.ifBlank { feedId })
+        }.distinctBy { it.type to it.value }
+
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            normalized.forEach { indicator ->
+                val values = ContentValues().apply {
+                    put("feed_id", feedId)
+                    put("type", indicator.type.name)
+                    put("value", indicator.value)
+                    put("category", indicator.category)
+                    put("severity", indicator.severity)
+                    put("source", indicator.source)
+                    put("confidence", indicator.confidence)
+                    put("first_seen_epoch", nowEpochSeconds)
+                    put("last_seen_epoch", nowEpochSeconds)
+                    put("imported_at_epoch", nowEpochSeconds)
+                    if (indicator.expiresAtEpochSeconds == null) putNull("expires_at_epoch")
+                    else put("expires_at_epoch", indicator.expiresAtEpochSeconds)
+                    put("revoked", 0)
+                }
+                db.insertWithOnConflict("indicators", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            val state = ContentValues().apply {
+                put("feed_id", feedId)
+                put("last_attempt_epoch", nowEpochSeconds)
+                put("last_success_epoch", nowEpochSeconds)
+                put("revision", revision)
+                put("status", "SUCCESS")
+                putNull("error")
+            }
+            db.insertWithOnConflict("feed_state", null, state, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return normalized.size
+    }
+
     @Synchronized
     fun recordFeedFailure(
         feedId: String,
