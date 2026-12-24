@@ -204,12 +204,18 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(search, params(12, 12))
         content.addView(section("FILTER APPLICATIONS"))
-        val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val filters = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         listOf("All", "AI apps", "Likely AI", "ML components", "Not identified").forEach { f ->
             val chip = actionText(if (f == "ML components") "ML\nComponents" else f) { filter = f; render() }.apply {
                 textSize = 11f
                 maxLines = 2
                 minLines = if (f == "ML components") 2 else 1
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setLineSpacing(0f, 1f)
                 background = rounded(if (filter == f) TEAL_DARK else CARD, 14)
             }
             filters.addView(chip, LinearLayout.LayoutParams(dp(88), dp(50)).apply { marginEnd = dp(6) })
@@ -554,7 +560,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun about() {
-        content.addView(row(actionText("‹  Settings") { tab = "Settings"; render() }, label("ABOUT", 12, TEAL, true)))
+        val aboutHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        aboutHeader.addView(
+            actionText("‹  Settings") { tab = "Settings"; render() },
+            LinearLayout.LayoutParams(-2, -2)
+        )
+        aboutHeader.addView(
+            label("ABOUT", 12, TEAL, true).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        content.addView(aboutHeader)
         val about = card()
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.ic_aegiscope)
@@ -562,12 +582,10 @@ class MainActivity : AppCompatActivity() {
         }
         about.addView(logo, LinearLayout.LayoutParams(dp(94), dp(94)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) })
         about.addView(label("Aegiscope", 24, WHITE, true).apply { gravity = Gravity.CENTER })
-        about.addView(label("Version " + BuildConfig.VERSION_NAME, 14, TEAL, true).apply { gravity = Gravity.CENTER })
         about.addView(label("by 0sn1s.in", 13, TEAL, true).apply { gravity = Gravity.CENTER })
+        about.addView(label("Version " + BuildConfig.VERSION_NAME, 14, TEAL, true).apply { gravity = Gravity.CENTER })
         about.addView(label("Created by Raghavendra Kumar VS", 14, WHITE, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
         about.addView(label("Application intelligence · Privacy · Network protection", 13, MUTED).apply { gravity = Gravity.CENTER })
-        val site = label("0sn1s.in", 13, TEAL, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0); setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://0sn1s.in"))) } }
-        about.addView(site)
         content.addView(about, params(14, 14))
         content.addView(section("WHAT AEGISCOPE DOES"))
         note("Reviews installed applications and their declared sensitive permissions.")
