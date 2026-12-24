@@ -65,19 +65,19 @@ class MainActivity : AppCompatActivity() {
                 val source = File(filesDir, MonitorDiagnostics.FILE_NAME)
                 val serviceState = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
                 val lastError = serviceState.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
-                    .replace("\\n", " ").replace("\\r", " ")
+                    .replace("\n", " ").replace("\r", " ")
                 contentResolver.openOutputStream(uri)?.use { output ->
                     val header = buildString {
-                        append("Aegiscope monitor diagnostics\\n")
-                        append("app_version=${BuildConfig.VERSION_NAME}\\n")
-                        append("monitor_active=${serviceState.getBoolean(OfflineVpnService.KEY_ACTIVE, false)}\\n")
-                        append("mode=${serviceState.getString(OfflineVpnService.KEY_MODE, "OFF")}\\n")
-                        append("last_error=$lastError\\n")
-                        append("--- local lifecycle events ---\\n")
+                        append("Aegiscope monitor diagnostics\n")
+                        append("app_version=${BuildConfig.VERSION_NAME}\n")
+                        append("monitor_active=${serviceState.getBoolean(OfflineVpnService.KEY_ACTIVE, false)}\n")
+                        append("mode=${serviceState.getString(OfflineVpnService.KEY_MODE, "OFF")}\n")
+                        append("last_error=$lastError\n")
+                        append("--- local lifecycle events ---\n")
                     }
                     output.write(header.toByteArray())
                     if (source.exists()) source.inputStream().use { input -> input.copyTo(output) }
-                    else output.write("No monitor lifecycle events were recorded by this installation.\\n".toByteArray())
+                    else output.write("No monitor lifecycle events were recorded by this installation.\n".toByteArray())
                 } ?: throw IllegalStateException("Unable to open the selected export destination.")
                 toast("Local monitor diagnostics exported.")
             } catch (error: Exception) {
@@ -760,7 +760,7 @@ class MainActivity : AppCompatActivity() {
                     val details = if (appEvents.isEmpty()) {
                         "No events have been attributed to this app in the current session. Attribution may be unavailable for some traffic."
                     } else {
-                        appEvents.asReversed().take(30).joinToString("\\n\\n") { event ->
+                        appEvents.asReversed().take(30).joinToString("\n\n") { event ->
                             val destination = event.indicatorValue ?: event.dnsName
                                 ?: event.destinationIp ?: event.answerIps.joinToString().ifBlank {
                                     "Destination unavailable"
@@ -768,8 +768,8 @@ class MainActivity : AppCompatActivity() {
                             android.text.format.DateFormat.format(
                                 "HH:mm:ss", java.util.Date(event.timestampEpochMillis)
                             ).toString() + " · " + event.type.name.replace('_', ' ') +
-                                "\\n" + destination + "\\n" + event.evidence +
-                                "\\nAttribution: " + event.attributionConfidence.name.replace('_', ' ')
+                                "\n" + destination + "\n" + event.evidence +
+                                "\nAttribution: " + event.attributionConfidence.name.replace('_', ' ')
                         }
                     }
                     AlertDialog.Builder(this)
