@@ -796,7 +796,7 @@ class MainActivity : AppCompatActivity() {
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
         note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
-        note("The 2.0 proof of concept does not yet include persistent IOC storage or feed updates; live IOC matching is not available until indicators are loaded.")
+        note("Local IOC matching uses the imported on-device indicator set. CSV import is available in Settings; automatic provider updates are not yet implemented.")
         note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
     }
 
