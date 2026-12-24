@@ -253,6 +253,18 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
+    @Synchronized
+    fun indicatorCountsByFeed(nowEpochSeconds: Long = System.currentTimeMillis() / 1000): Map<String, Int> {
+        val counts = linkedMapOf<String, Int>()
+        readableDatabase.rawQuery(
+            "SELECT feed_id, COUNT(*) FROM indicators WHERE revoked = 0 AND (expires_at_epoch IS NULL OR expires_at_epoch > ?) GROUP BY feed_id",
+            arrayOf(nowEpochSeconds.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) counts[cursor.getString(0)] = cursor.getInt(1)
+        }
+        return counts
+    }
+
     fun feedStatuses(): List<IocFeedStatus> {
         val result = ArrayList<IocFeedStatus>()
         readableDatabase.query(
