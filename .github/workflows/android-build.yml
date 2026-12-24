@@ -5,11 +5,13 @@ on:
     branches:
       - main
       - rebuild/**
+      - develop/**
       - release/**
       - feature/**
   pull_request:
     branches:
       - main
+      - rebuild/**
   workflow_dispatch:
 
 permissions:
@@ -49,20 +51,42 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Prepare persistent development signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AEGISCOPE_DEBUG_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.AEGISCOPE_DEBUG_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AEGISCOPE_DEBUG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AEGISCOPE_DEBUG_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Configure the four AEGISCOPE_DEBUG_* repository Actions secrets before building installable APKs."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/aegiscope-development-signing.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          {
+            echo "AEGISCOPE_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "AEGISCOPE_DEBUG_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "AEGISCOPE_DEBUG_KEY_ALIAS=$KEY_ALIAS"
+            echo "AEGISCOPE_DEBUG_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build debug APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
 
-      - name: Generate APK checksum
+      - name: Name versioned APK and generate checksum
         run: |
           cd app/build/outputs/apk/debug
-          sha256sum app-debug.apk > app-debug.apk.sha256
+          cp app-debug.apk Aegiscope-2.0.6-debug.apk
+          sha256sum Aegiscope-2.0.6-debug.apk > Aegiscope-2.0.6-debug.apk.sha256
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v6
         with:
-          name: Aegiscope-1.1-debug
+          name: Aegiscope-2.0.6-debug
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/app-debug.apk.sha256
+            app/build/outputs/apk/debug/Aegiscope-2.0.6-debug.apk
+            app/build/outputs/apk/debug/Aegiscope-2.0.6-debug.apk.sha256
           if-no-files-found: error
           retention-days: 90
