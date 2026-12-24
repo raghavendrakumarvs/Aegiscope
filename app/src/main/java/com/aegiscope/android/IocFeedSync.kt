@@ -354,12 +354,28 @@ class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Wor
 object IocFeedRefreshScheduler {
     private const val PERIODIC_NAME = "aegiscope-ioc-feed-refresh"
     private const val MANUAL_NAME = "aegiscope-ioc-feed-refresh-manual"
+    private const val PREFS = "aegiscope_ioc_settings"
+    private const val KEY_INTERVAL_HOURS = "refresh_interval_hours"
+    val SUPPORTED_INTERVALS_HOURS = listOf(6, 12, 24, 48)
+
+    fun intervalHours(context: Context): Int {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_INTERVAL_HOURS, 6)
+        return stored.takeIf { it in SUPPORTED_INTERVALS_HOURS } ?: 6
+    }
+
+    fun setIntervalHours(context: Context, hours: Int) {
+        require(hours in SUPPORTED_INTERVALS_HOURS) { "Unsupported IOC refresh interval." }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_INTERVAL_HOURS, hours).apply()
+        schedule(context)
+    }
 
     fun schedule(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val request = PeriodicWorkRequestBuilder<IocFeedRefreshWorker>(6, TimeUnit.HOURS)
-            .setConstraints(constraints)
-            .build()
+        val request = PeriodicWorkRequestBuilder<IocFeedRefreshWorker>(
+            intervalHours(context).toLong(), TimeUnit.HOURS
+        ).setConstraints(constraints).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
