@@ -46,6 +46,9 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Prepare bundled Inter font
+        run: bash scripts/prepare-inter-font.sh
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:

@@ -27,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -51,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var emergencyModeRequested = false
     private var monitorModeRequested = false
     private val prefs by lazy { getSharedPreferences("aegiscope_settings", MODE_PRIVATE) }
+    private val brandTypeface by lazy { ResourcesCompat.getFont(this, R.font.inter_variable) ?: Typeface.DEFAULT }
 
     private val iocCsvPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importIocCsv(uri)
@@ -1446,7 +1448,7 @@ class MainActivity : AppCompatActivity() {
     private fun section(s: String) = label(s, 12, TEAL, true).apply { setPadding(0, dp(14), 0, dp(8)) }
     private fun note(s: String) { content.addView(label("•  " + s, 13, MUTED).apply { setPadding(0, dp(5), 0, dp(5)) }) }
     private fun label(s: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
-        text = s; textSize = size.toFloat(); setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
+        text = s; textSize = size.toFloat(); setTextColor(color); typeface = Typeface.create(brandTypeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
         setPadding(0, dp(2), 0, dp(2))
     }
     private fun row(a: View, b: View) = LinearLayout(this).apply {
