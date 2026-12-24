@@ -22,6 +22,14 @@ data class DnsMessage(
 
 /** Safe DNS wire-format parser for visible DNS messages (normally UDP/TCP port 53). */
 object DnsWireParser {
+    /** Parse one complete DNS-over-TCP length-prefixed frame. TCP stream reassembly is caller-owned. */
+    fun parseTcpFrame(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): DnsMessage? {
+        if (offset < 0 || length < 14 || offset + length > data.size) return null
+        val dnsLength = u16(data, offset)
+        if (dnsLength < 12 || dnsLength != length - 2) return null
+        return parse(data, offset + 2, dnsLength)
+    }
+
     fun parse(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): DnsMessage? {
         if (offset < 0 || length < 12 || offset + length > data.size) return null
         val end = offset + length
