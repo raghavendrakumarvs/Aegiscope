@@ -17,9 +17,11 @@ class OfflineVpnService : VpnService() {
         const val ACTION_START = "com.aegiscope.android.action.START_FIREWALL"
         const val ACTION_STOP = "com.aegiscope.android.action.STOP_FIREWALL"
         const val EXTRA_BLOCKED_PACKAGES = "blocked_packages"
+        const val EXTRA_EMERGENCY_MODE = "emergency_mode"
         const val PREFS = "aegiscope_firewall"
         const val KEY_ACTIVE = "active"
         const val KEY_ACTIVE_PACKAGES = "active_packages"
+        const val KEY_EMERGENCY = "emergency_mode"
         const val KEY_ERROR = "last_error"
         private const val CHANNEL_ID = "aegiscope_firewall"
         private const val NOTIFICATION_ID = 4101
@@ -33,7 +35,8 @@ class OfflineVpnService : VpnService() {
         when (intent?.action) {
             ACTION_START -> {
                 val packages = intent.getStringArrayListExtra(EXTRA_BLOCKED_PACKAGES).orEmpty()
-                startFirewall(packages)
+                val emergency = intent.getBooleanExtra(EXTRA_EMERGENCY_MODE, false)
+                startFirewall(packages, emergency)
             }
             ACTION_STOP -> {
                 stopFirewall()
@@ -45,9 +48,9 @@ class OfflineVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private fun startFirewall(requestedPackages: List<String>) {
+    private fun startFirewall(requestedPackages: List<String>, emergency: Boolean) {
         stopFirewall()
-        if (requestedPackages.isEmpty()) {
+        if (!emergency && requestedPackages.isEmpty()) {
             saveState(false, emptySet(), "Select at least one application to block.")
             stopSelf()
             return
@@ -64,17 +67,18 @@ class OfflineVpnService : VpnService() {
                 .addRoute("::", 0)
 
             val accepted = linkedSetOf<String>()
-            requestedPackages.distinct().forEach { packageName ->
-                try {
-                    builder.addAllowedApplication(packageName)
-                    accepted.add(packageName)
-                } catch (_: Exception) {
-                    // Package may have been removed or may not be eligible for this VPN.
+            if (!emergency) {
+                requestedPackages.distinct().forEach { packageName ->
+                    try {
+                        builder.addAllowedApplication(packageName)
+                        accepted.add(packageName)
+                    } catch (_: Exception) {
+                        // Package may have been removed or may not be eligible for this VPN.
+                    }
                 }
-            }
-
-            if (accepted.isEmpty()) {
-                throw IllegalStateException("Android did not accept any selected applications.")
+                if (accepted.isEmpty()) {
+                    throw IllegalStateException("Android did not accept any selected applications.")
+                }
             }
 
             vpnInterface = builder.establish()
@@ -82,8 +86,8 @@ class OfflineVpnService : VpnService() {
 
             running.set(true)
             startPacketDropLoop(vpnInterface!!)
-            saveState(true, accepted, "")
-            updateNotification("Blocking network access for ${accepted.size} selected app(s)")
+            saveState(true, accepted, "", emergency)
+            updateNotification(if (emergency) "EMERGENCY MODE: blocking all application network traffic" else "Blocking network access for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
             stopFirewall()
             saveState(false, emptySet(), error.message ?: "Unable to start the local firewall.")
@@ -177,10 +181,11 @@ class OfflineVpnService : VpnService() {
         }
     }
 
-    private fun saveState(active: Boolean, packages: Set<String>, error: String) {
+    private fun saveState(active: Boolean, packages: Set<String>, error: String, emergency: Boolean = false) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, active)
             .putStringSet(KEY_ACTIVE_PACKAGES, packages)
+            .putBoolean(KEY_EMERGENCY, active && emergency)
             .putString(KEY_ERROR, error)
             .apply()
     }
@@ -193,7 +198,7 @@ class OfflineVpnService : VpnService() {
         }
         vpnInterface = null
         packetThread = null
-        saveState(false, emptySet(), "")
+        saveState(false, emptySet(), "", false)
     }
 
     override fun onRevoke() {
