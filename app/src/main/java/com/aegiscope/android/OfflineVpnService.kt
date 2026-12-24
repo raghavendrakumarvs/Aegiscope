@@ -342,13 +342,23 @@ class OfflineVpnService : VpnService() {
         val tunnel = firestackTunnel
         if (tunnel != null) {
             try {
-                // Match Firestack's documented integration lifecycle: disconnect the
-                // userspace tunnel, then release the Android-owned TUN descriptor and
-                // let the service exit. Do not gate shutdown on isConnected polling;
-                // that status can lag cancellation and previously kept the VPN alive.
+                // In the pinned Firestack revision, the public rtunnel.Disconnect()
+                // cancels its context; a waiter subsequently disconnects the lower-level
+                // netstack. IsConnected() reflects the wrapper and can become false before
+                // that netstack is gone. Enabled() checks the actual underlying NIC.
                 tunnel.disconnect()
-                firestackTunnel = null
                 MonitorDiagnostics.record(this, "vpn_stop=firestack_disconnect_requested")
+                val stackStopped = FirestackShutdownWaiter.awaitDisabled(
+                    isEnabled = { tunnel.enabled() },
+                    timeoutMs = FIRESTACK_STOP_TIMEOUT_MS
+                )
+                if (stackStopped) {
+                    firestackTunnel = null
+                    MonitorDiagnostics.record(this, "vpn_stop=firestack_stack_disabled")
+                } else {
+                    failure = "Firestack network stack did not stop within ${FIRESTACK_STOP_TIMEOUT_MS} ms."
+                    MonitorDiagnostics.record(this, "vpn_stop=firestack_stack_shutdown_timeout")
+                }
             } catch (error: Exception) {
                 failure = "Firestack tunnel shutdown failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
                 MonitorDiagnostics.record(this, "vpn_stop=firestack_disconnect_failed type=${error.javaClass.simpleName}")
