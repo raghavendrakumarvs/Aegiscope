@@ -81,15 +81,15 @@ jobs:
       - name: Name versioned APK and generate checksum
         run: |
           cd app/build/outputs/apk/debug
-          cp app-debug.apk Aegiscope-2.0.10-debug.apk
-          sha256sum Aegiscope-2.0.10-debug.apk > Aegiscope-2.0.10-debug.apk.sha256
+          cp app-debug.apk Aegiscope-2.0.11-debug.apk
+          sha256sum Aegiscope-2.0.11-debug.apk > Aegiscope-2.0.11-debug.apk.sha256
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v6
         with:
-          name: Aegiscope-2.0.10-debug
+          name: Aegiscope-2.0.11-debug
           path: |
-            app/build/outputs/apk/debug/Aegiscope-2.0.10-debug.apk
-            app/build/outputs/apk/debug/Aegiscope-2.0.10-debug.apk.sha256
+            app/build/outputs/apk/debug/Aegiscope-2.0.11-debug.apk
+            app/build/outputs/apk/debug/Aegiscope-2.0.11-debug.apk.sha256
           if-no-files-found: error
           retention-days: 90
