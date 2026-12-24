@@ -727,10 +727,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun importIocCsv(uri: Uri) {
         try {
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: throw IllegalArgumentException("Unable to read the selected file.")
-            require(bytes.size <= 4 * 1024 * 1024) { "CSV file exceeds the 4 MB import limit." }
-            val csv = bytes.toString(Charsets.UTF_8)
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 4 * 1024 * 1024) { "CSV file exceeds the 4 MB import limit." }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            } ?: throw IllegalArgumentException("Unable to read the selected file.")
+            val csv = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
             val parsed = IocCsvImporter.parse(csv, "user-csv-import")
             val imported = IocDatabase(this).use { database ->
                 database.replaceFeed("user-csv-import", parsed.indicators, "CSV import")
