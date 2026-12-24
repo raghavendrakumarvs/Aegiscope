@@ -182,7 +182,10 @@ class OfflineVpnService : VpnService() {
             val bridge = AegiscopeFirestackBridge(
                 this, accepted, LocalIocMatcher(activeIndicators)
             ) { message ->
-                Handler(Looper.getMainLooper()).post {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    val current = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    if (current.getString(KEY_MODE, "OFF") != "MONITOR" ||
+                        !current.getBoolean(KEY_ACTIVE, false)) return@postDelayed
                     MonitorDiagnostics.record(this, "monitor_forwarding_failed")
                     val stopped = stopFirewall()
                     if (stopped) {
@@ -194,7 +197,7 @@ class OfflineVpnService : VpnService() {
                         saveState(true, accepted, "Forwarding failed and VPN cleanup is incomplete: $message", false, "MONITOR")
                         updateNotification("Monitor forwarding failed and VPN cleanup is incomplete. Retry Stop in Aegiscope.")
                     }
-                }
+                }, 500)
             }
             firestackBridge = bridge
             val upstream = bridge.underlyingNetwork()
