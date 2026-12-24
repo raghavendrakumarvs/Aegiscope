@@ -63,9 +63,21 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) {
             try {
                 val source = File(filesDir, MonitorDiagnostics.FILE_NAME)
+                val serviceState = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+                val lastError = serviceState.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
+                    .replace("\\n", " ").replace("\\r", " ")
                 contentResolver.openOutputStream(uri)?.use { output ->
+                    val header = buildString {
+                        append("Aegiscope monitor diagnostics\\n")
+                        append("app_version=${BuildConfig.VERSION_NAME}\\n")
+                        append("monitor_active=${serviceState.getBoolean(OfflineVpnService.KEY_ACTIVE, false)}\\n")
+                        append("mode=${serviceState.getString(OfflineVpnService.KEY_MODE, "OFF")}\\n")
+                        append("last_error=$lastError\\n")
+                        append("--- local lifecycle events ---\\n")
+                    }
+                    output.write(header.toByteArray())
                     if (source.exists()) source.inputStream().use { input -> input.copyTo(output) }
-                    else output.write("Aegiscope monitor diagnostics: no events recorded yet.\n".toByteArray())
+                    else output.write("No monitor lifecycle events were recorded by this installation.\\n".toByteArray())
                 } ?: throw IllegalStateException("Unable to open the selected export destination.")
                 toast("Local monitor diagnostics exported.")
             } catch (error: Exception) {
