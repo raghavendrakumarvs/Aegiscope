@@ -1512,13 +1512,14 @@ class MainActivity : AppCompatActivity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     companion object {
-        private val BG = Color.rgb(10, 18, 29)
-        private val SURFACE = Color.rgb(17, 30, 45)
-        private val CARD = Color.rgb(27, 46, 66)
-        private val TEAL = Color.rgb(91, 222, 211)
-        private val TEAL_DARK = Color.rgb(19, 74, 76)
-        private val AMBER = Color.rgb(242, 181, 87)
-        private val MUTED = Color.rgb(166, 184, 199)
-        private val WHITE = Color.rgb(239, 245, 250)
+        // 0sn1s Master Brand System v1.1 palette.
+        private val BG = Color.rgb(11, 18, 32)          // #0B1220
+        private val SURFACE = Color.rgb(16, 27, 42)
+        private val CARD = Color.rgb(23, 38, 56)
+        private val TEAL = Color.rgb(0, 229, 255)       // #00E5FF
+        private val TEAL_DARK = Color.rgb(0, 70, 80)
+        private val AMBER = Color.rgb(242, 181, 87)     // status/warning only
+        private val MUTED = Color.rgb(147, 163, 178)    // #93A3B2
+        private val WHITE = Color.rgb(245, 247, 250)    // #F5F7FA
     }
 }
