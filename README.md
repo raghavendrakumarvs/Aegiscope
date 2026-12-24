@@ -38,13 +38,17 @@ This branch is the 2.0 working line, based on the 1.1 feature set. It adds a pro
 - UDP is recorded as datagrams, not as an established connection.
 - App UID/package attribution is used when available. Ambiguous attribution remains unknown or selected-app-group.
 
-### IOC correlation status
-- The local exact-match matcher supports normalized domain, IPv4 and IPv6 indicators with expiry handling.
-- A local SQLite IOC database stores normalized domain, IPv4 and IPv6 indicators with source metadata and expiry handling.
-- Users can manually import a validated CSV file from Settings or Network Protection. Required columns: `type,value`; optional columns: `category,severity,confidence,source,expires_at_epoch`.
-- CSV import is bounded to 4 MB / 100,000 indicators, rejects malformed or invalid rows, and replaces the previous user-import snapshot transactionally so failed imports do not destroy the last known-good data.
-- The monitor loads active local indicators when it starts and performs exact local matches. The database is empty until the user imports a feed.
-- Automated provider ingestion, secure API-key storage, scheduled refresh and STIX import are not implemented yet. Do not interpret the current POC as providing automatically refreshed threat intelligence.
+### Threat intelligence and local IOC feeds
+- ThreatFox and URLhaus community feeds are downloaded directly by the Android app; observed device traffic, app inventory and network events are never uploaded to providers.
+- A personal free abuse.ch Auth-Key is required for these authenticated community APIs. The user enters the key once in the IOC Feed Manager; Aegiscope encrypts it with AES-GCM using an Android Keystore-generated key. No shared credential is embedded in the APK or repository.
+- WorkManager schedules a network-constrained refresh every 6 hours and supports a manual Update Now action. Android battery/network policies can delay background execution.
+- ThreatFox uses its rolling 7-day recent-IOC API. Indicators are merged incrementally and retain a source-derived 180-day expiry boundary; expired records are pruned from the local database.
+- URLhaus uses its authenticated recent CSV export. Aegiscope extracts hostnames/IPs only from currently online malware-distribution URLs and applies the export's 30-day recency window.
+- Only exact-match domain, IPv4 and IPv6 indicators are imported. URL paths, hashes, IP:port values and other unsupported indicator types are not matched by the current network monitor.
+- Each provider is updated independently. Failed, malformed or empty responses do not replace the previous valid indicator data. Feed status, last successful update and errors are shown in the IOC Feed Manager.
+- Community source credits and provider links are displayed in the app. ThreatFox is operated by abuse.ch; URLhaus is operated by abuse.ch in partnership with Spamhaus. Feodo Tracker is acknowledged as an additional community source but is not an active ingestion source in this build.
+- Community API access is subject to provider fair-use terms; commercial or for-profit usage may require an enhanced subscription. Review provider terms before public/commercial distribution.
+- CSV import remains available as an advanced/manual option; it is not required for normal feed operation.
 
 ## Important visibility and accuracy limits
 - DNS names are visible only when the query passes through the monitor. DNS over HTTPS, DNS over TLS and DNS over QUIC conceal query names.
