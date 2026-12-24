@@ -129,6 +129,15 @@ object IocFeedSync {
                 }
             }
 
+            val certLastSuccess = database.feedStatuses()
+                .firstOrNull { it.feedId == "cert-polska" }?.lastSuccessEpochSeconds ?: 0L
+            val currentTime = System.currentTimeMillis() / 1000
+            if (currentTime - certLastSuccess >= TimeUnit.MINUTES.toSeconds(15)) {
+                execute("cert-polska") { refreshCertPolska(database) }
+            } else {
+                details += "CERT Polska: 15-minute refresh interval not yet due"
+            }
+
             execute("feodo-tracker") {
                 val indicators = fetchFeodoRecommended()
                 database.replaceFeed("feodo-tracker", indicators, "recommended-ip-list")
@@ -158,6 +167,42 @@ object IocFeedSync {
             }
         }
         return IocSyncSummary(succeeded, failed, imported, details)
+    }
+
+    private fun nowSeconds(): Long = System.currentTimeMillis() / 1000
+
+    internal fun fetchCertPolska(): List<ThreatIndicator> {
+        val bytes = request(
+            URL("https://hole.cert.pl/domains/v2/domains.txt"),
+            "GET",
+            mapOf("Accept" to "text/plain")
+        )
+        val now = System.currentTimeMillis() / 1000
+        val indicators = String(bytes, StandardCharsets.UTF_8).lineSequence()
+            .map { it.trim().removeSuffix(".") }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { raw ->
+                val value = LocalIocMatcher.normalize(IndicatorType.DOMAIN, raw) ?: return@mapNotNull null
+                ThreatIndicator(
+                    type = IndicatorType.DOMAIN,
+                    value = value,
+                    category = "cert-pl-warning-list",
+                    severity = "high",
+                    source = "CERT Polska / NASK Warning List",
+                    confidence = "provider-curated",
+                    expiresAtEpochSeconds = now + TimeUnit.DAYS.toSeconds(180)
+                )
+            }
+            .distinctBy { it.value }
+            .toList()
+        require(indicators.isNotEmpty()) { "CERT Polska returned no valid domains; previous data was retained." }
+        require(indicators.size <= 500_000) { "CERT Polska response exceeds the local indicator safety limit." }
+        return indicators
+    }
+
+    internal fun refreshCertPolska(database: IocDatabase): Int {
+        val indicators = fetchCertPolska()
+        return database.replaceFeed("cert-polska", indicators, "CERT Polska Warning List v2; 6-month source window")
     }
 
     internal fun fetchFeodoRecommended(): List<ThreatIndicator> {
@@ -424,6 +469,19 @@ object IocFeedSync {
         (error.message ?: error.javaClass.simpleName).replace(Regex("(?i)(auth-key|api[_-]?key)[^ ]*"), "credential").take(400)
 }
 
+class CertPolskaRefreshWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
+    override fun doWork(): Result {
+        return try {
+            IocDatabase(applicationContext).use { database ->
+                IocFeedSync.refreshCertPolska(database)
+            }
+            Result.success()
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+}
+
 class IocFeedRefreshWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
         return try {
@@ -464,6 +522,14 @@ object IocFeedRefreshScheduler {
             PERIODIC_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
+        )
+        val certRequest = PeriodicWorkRequestBuilder<CertPolskaRefreshWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "aegiscope-cert-polska-refresh",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            certRequest
         )
     }
 
