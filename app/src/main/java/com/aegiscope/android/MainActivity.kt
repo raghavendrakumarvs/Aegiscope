@@ -49,6 +49,10 @@ class MainActivity : AppCompatActivity() {
     private var monitorModeRequested = false
     private val prefs by lazy { getSharedPreferences("aegiscope_settings", MODE_PRIVATE) }
 
+    private val iocCsvPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importIocCsv(uri)
+    }
+
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
             if (monitorModeRequested) startMonitor() else startFirewall(emergencyModeRequested)
@@ -435,6 +439,19 @@ class MainActivity : AppCompatActivity() {
         status.addView(label(statusText, 13, MUTED))
         content.addView(status, params(8, 10))
 
+        val iocSummary = runCatching {
+            IocDatabase(this).use { database ->
+                val count = database.loadActiveIndicators().size
+                val feeds = database.feedStatuses()
+                "$count active indicators · ${feeds.size} local feed(s)"
+            }
+        }.getOrDefault("Local IOC database unavailable")
+        content.addView(info("LOCAL IOC INTELLIGENCE", iocSummary, TEAL), params(0, 10))
+        secondary(content, "Import / replace local CSV indicator feed") {
+            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+        }
+        content.addView(label("CSV format: type,value,category,severity,confidence,source,expires_at_epoch. Required columns: type and value. Supported types: domain, ipv4, ipv6, ip.", 11, MUTED).apply { setPadding(0, dp(6), 0, dp(12)) })
+
         content.addView(info(
             "Visibility limits",
             "Monitoring records destination IP/port and DNS queries visible to the VPN engine. DNS over HTTPS, DNS over TLS and DNS over QUIC hide query names; encrypted payloads are not decrypted. No TLS interception is performed.",
@@ -690,11 +707,33 @@ class MainActivity : AppCompatActivity() {
         settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
             tab = "Protect"; render()
         }
+        settingCard("⌁", "Import local IOC feed", "Load domain and IP indicators from a validated CSV file") {
+            iocCsvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+        }
+        val iocCount = runCatching { IocDatabase(this).use { it.loadActiveIndicators().size } }.getOrDefault(0)
+        content.addView(label("$iocCount active local indicators · stored only on this device", 11, MUTED).apply { setPadding(0, dp(4), 0, dp(10)) })
         content.addView(section("INFORMATION"))
         settingCard("ⓘ", "About Aegiscope", "Version, product information and assessment notes") {
             tab = "About"; render()
         }
         content.addView(label("Your application inventory and assessment are processed locally in this build. No analytics or remote inventory upload.", 11, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+    }
+
+    private fun importIocCsv(uri: Uri) {
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalArgumentException("Unable to read the selected file.")
+            require(bytes.size <= 4 * 1024 * 1024) { "CSV file exceeds the 4 MB import limit." }
+            val csv = bytes.toString(Charsets.UTF_8)
+            val parsed = IocCsvImporter.parse(csv, "user-csv-import")
+            val imported = IocDatabase(this).use { database ->
+                database.replaceFeed("user-csv-import", parsed.indicators, "CSV import")
+            }
+            toast("Imported $imported local indicators. They will be matched during the next monitor start.")
+            render()
+        } catch (error: Exception) {
+            toast("IOC import failed: ${error.message ?: "Invalid CSV file"}")
+        }
     }
 
     private fun about() {
