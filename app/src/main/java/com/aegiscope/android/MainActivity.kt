@@ -581,6 +581,7 @@ class MainActivity : AppCompatActivity() {
 
 
     private var monitorInventoryExpanded = false
+    private var monitorEventFilter = "All"
 
     private fun monitorScreen() {
         content.addView(label("NETWORK MONITORING", 22, WHITE, true))
@@ -589,7 +590,7 @@ class MainActivity : AppCompatActivity() {
         val on = active()
         val mode = prefsNow.getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
         val monitorActive = on && mode == "MONITOR"
-        val events = NetworkEventStore.snapshot(500)
+        val events = NetworkEventStore.snapshot(2500)
         val matches = events.filter { it.type == NetworkEventType.IOC_MATCH }
         val connections = events.count {
             it.type == NetworkEventType.CONNECTION_ATTEMPT_OBSERVED ||
@@ -702,10 +703,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         content.addView(section("RECENT NETWORK ACTIVITY"))
-        val recentEvents = events.asReversed().take(40)
+        val eventFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("All", "Connections", "DNS", "IOC").forEach { filterName ->
+            val chip = actionText(filterName) {
+                monitorEventFilter = filterName
+                render()
+            }
+            chip.background = rounded(if (monitorEventFilter == filterName) TEAL_DARK else CARD, 16)
+            eventFilters.addView(chip, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                marginEnd = dp(5)
+            })
+        }
+        content.addView(eventFilters, params(0, 6))
+        val filteredEvents = events.asReversed().filter { event ->
+            when (monitorEventFilter) {
+                "Connections" -> event.type == NetworkEventType.CONNECTION_ATTEMPT_OBSERVED ||
+                    event.type == NetworkEventType.CONNECTION_ESTABLISHED ||
+                    event.type == NetworkEventType.DATAGRAM_OBSERVED
+                "DNS" -> event.type == NetworkEventType.DNS_QUERY_OBSERVED ||
+                    event.type == NetworkEventType.DNS_RESPONSE_OBSERVED
+                "IOC" -> event.type == NetworkEventType.IOC_MATCH
+                else -> true
+            }
+        }
+        val recentEvents = filteredEvents.take(40)
         content.addView(label(
-            recentEvents.size.toString() + " latest events · " + events.size.toString() +
-                " retained (maximum 2,500)",
+            recentEvents.size.toString() + " events shown · " + filteredEvents.size.toString() +
+                " match this filter in the current session (maximum 2,500 retained)",
             10, MUTED
         ))
         if (recentEvents.isEmpty()) {
