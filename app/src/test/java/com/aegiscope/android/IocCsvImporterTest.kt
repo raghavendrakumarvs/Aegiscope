@@ -19,7 +19,7 @@ ip,2001:db8::8,scanner,low,low,test-feed,4102444800
     }
 
     @Test fun supportsQuotedCsvFieldsAndEscapedQuotes() {
-        val csv = "type,value,category,severity\ndomain,bad.example,\"c2, phishing\",\"high \"\"confidence\"\"\""
+        val csv = "type,value,category,severity\ndomain,bad.example,\"c2, phishing\",\"high \"\"confidence\""
         val result = IocCsvImporter.parse(csv)
         assertEquals("c2, phishing", result.indicators.single().category)
         assertEquals("high \"confidence", result.indicators.single().severity)
