@@ -29,12 +29,24 @@ data class IndicatorMatch(
 class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
     private val domains = HashMap<String, ThreatIndicator>()
     private val ips = HashMap<String, ThreatIndicator>()
+    private val ipv4Ranges = ArrayList<Pair<ByteArray, Pair<Int, ThreatIndicator>>>()
+    private val ipv6Ranges = ArrayList<Pair<ByteArray, Pair<Int, ThreatIndicator>>>()
 
     init {
         indicators.forEach { indicator ->
             val normalized = normalize(indicator.type, indicator.value) ?: return@forEach
-            if (indicator.type == IndicatorType.DOMAIN) domains[normalized] = indicator
-            else ips[normalized] = indicator
+            when (indicator.type) {
+                IndicatorType.DOMAIN -> domains[normalized] = indicator
+                IndicatorType.IPV4, IndicatorType.IPV6 -> {
+                    if ('/' in normalized) {
+                        val address = normalized.substringBefore('/')
+                        val prefix = normalized.substringAfter('/').toInt()
+                        val bytes = runCatching { InetAddress.getByName(address).address }.getOrNull() ?: return@forEach
+                        val target = if (bytes.size == 4) ipv4Ranges else ipv6Ranges
+                        target += bytes to (prefix to indicator)
+                    } else ips[normalized] = indicator
+                }
+            }
         }
     }
 
@@ -52,7 +64,11 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
             else -> return null
         }
         val normalized = normalize(type, address) ?: return null
-        val indicator = ips[normalized] ?: return null
+        val indicator = ips[normalized] ?: run {
+            val bytes = runCatching { InetAddress.getByName(normalized).address }.getOrNull() ?: return null
+            val ranges = if (bytes.size == 4) ipv4Ranges else ipv6Ranges
+            ranges.firstOrNull { (network, rule) -> prefixMatches(bytes, network, rule.first) }?.second?.second
+        } ?: return null
         if (indicator.expiresAtEpochSeconds?.let { it <= nowEpochSeconds } == true) return null
         return IndicatorMatch(indicator, normalized)
     }
@@ -63,8 +79,8 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
             if (value.isEmpty()) return null
             return when (type) {
                 IndicatorType.DOMAIN -> normalizeDomain(value)
-                IndicatorType.IPV4 -> normalizeIpv4(value)
-                IndicatorType.IPV6 -> normalizeIpv6(value)
+                IndicatorType.IPV4 -> normalizeIpOrCidr(value, false)
+                IndicatorType.IPV6 -> normalizeIpOrCidr(value, true)
             }
         }
 
@@ -80,21 +96,42 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
             }
         }
 
-        private fun normalizeIpv4(raw: String): String? {
-            val parts = raw.split('.')
-            if (parts.size != 4) return null
-            val octets = parts.map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
-            return octets.joinToString(".")
+        private fun normalizeIpOrCidr(raw: String, ipv6: Boolean): String? {
+            val address = raw.substringBefore('/')
+            val prefixText = raw.substringAfter('/', missingDelimiterValue = "")
+            val hasPrefix = '/' in raw
+            val bytes = parseIpBytes(address, ipv6) ?: return null
+            if (!hasPrefix) return InetAddress.getByAddress(bytes).hostAddress.lowercase()
+            val maxPrefix = if (ipv6) 128 else 32
+            val prefix = prefixText.toIntOrNull()?.takeIf { it in 0..maxPrefix } ?: return null
+            val masked = bytes.copyOf()
+            for (i in masked.indices) {
+                val bits = (prefix - i * 8).coerceIn(0, 8)
+                val mask = if (bits == 0) 0 else (0xff shl (8 - bits)) and 0xff
+                masked[i] = (masked[i].toInt() and mask).toByte()
+            }
+            return InetAddress.getByAddress(masked).hostAddress.lowercase() + "/" + prefix
         }
 
-        private fun normalizeIpv6(raw: String): String? {
-            if (raw.any { !(it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':') }) return null
-            if (raw.count { it == ':' } < 2) return null
+        private fun parseIpBytes(raw: String, ipv6: Boolean): ByteArray? {
+            if (raw.isBlank()) return null
+            if (ipv6) {
+                if (raw.any { !(it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':') } ||
+                    raw.count { it == ':' } < 2) return null
+            } else if (raw.any { !(it.isDigit() || it == '.') }) return null
             return try {
-                InetAddress.getByName(raw).takeIf { it.address.size == 16 }?.hostAddress?.lowercase()
-            } catch (_: Exception) {
-                null
-            }
+                InetAddress.getByName(raw).address.takeIf { it.size == if (ipv6) 16 else 4 }
+            } catch (_: Exception) { null }
+        }
+
+        private fun prefixMatches(address: ByteArray, network: ByteArray, prefix: Int): Boolean {
+            if (address.size != network.size) return false
+            val fullBytes = prefix / 8
+            val remainingBits = prefix % 8
+            for (i in 0 until fullBytes) if (address[i] != network[i]) return false
+            if (remainingBits == 0) return true
+            val mask = (0xff shl (8 - remainingBits)) and 0xff
+            return (address[fullBytes].toInt() and mask) == (network[fullBytes].toInt() and mask)
         }
     }
 }
