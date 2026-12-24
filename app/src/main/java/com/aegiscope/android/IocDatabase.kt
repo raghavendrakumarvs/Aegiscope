@@ -99,8 +99,8 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
                     put("severity", indicator.severity)
                     put("source", indicator.source)
                     put("confidence", indicator.confidence)
-                    put("first_seen_epoch", nowEpochSeconds)
-                    put("last_seen_epoch", nowEpochSeconds)
+                    put("first_seen_epoch", indicator.firstSeenEpochSeconds ?: nowEpochSeconds)
+                    put("last_seen_epoch", indicator.lastSeenEpochSeconds ?: nowEpochSeconds)
                     put("imported_at_epoch", nowEpochSeconds)
                     if (indicator.expiresAtEpochSeconds == null) putNull("expires_at_epoch")
                     else put("expires_at_epoch", indicator.expiresAtEpochSeconds)
@@ -157,8 +157,8 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
                     put("severity", indicator.severity)
                     put("source", indicator.source)
                     put("confidence", indicator.confidence)
-                    put("first_seen_epoch", nowEpochSeconds)
-                    put("last_seen_epoch", nowEpochSeconds)
+                    put("first_seen_epoch", indicator.firstSeenEpochSeconds ?: nowEpochSeconds)
+                    put("last_seen_epoch", indicator.lastSeenEpochSeconds ?: nowEpochSeconds)
                     put("imported_at_epoch", nowEpochSeconds)
                     if (indicator.expiresAtEpochSeconds == null) putNull("expires_at_epoch")
                     else put("expires_at_epoch", indicator.expiresAtEpochSeconds)
@@ -226,7 +226,7 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
         val result = ArrayList<ThreatIndicator>()
         readableDatabase.query(
             "indicators",
-            arrayOf("type", "value", "category", "severity", "source", "confidence", "expires_at_epoch"),
+            arrayOf("type", "value", "category", "severity", "source", "confidence", "expires_at_epoch", "first_seen_epoch", "last_seen_epoch"),
             "revoked = 0 AND (expires_at_epoch IS NULL OR expires_at_epoch > ?)",
             arrayOf(nowEpochSeconds.toString()),
             null, null, "type, value"
@@ -243,7 +243,9 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
                     severity = cursor.getString(cursor.getColumnIndexOrThrow("severity")),
                     source = cursor.getString(cursor.getColumnIndexOrThrow("source")),
                     confidence = cursor.getString(cursor.getColumnIndexOrThrow("confidence")),
-                    expiresAtEpochSeconds = if (cursor.isNull(expiryIndex)) null else cursor.getLong(expiryIndex)
+                    expiresAtEpochSeconds = if (cursor.isNull(expiryIndex)) null else cursor.getLong(expiryIndex),
+                    firstSeenEpochSeconds = cursor.getLong(cursor.getColumnIndexOrThrow("first_seen_epoch")),
+                    lastSeenEpochSeconds = cursor.getLong(cursor.getColumnIndexOrThrow("last_seen_epoch"))
                 )
             }
         }
