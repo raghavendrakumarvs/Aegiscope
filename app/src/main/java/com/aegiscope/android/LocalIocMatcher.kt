@@ -120,7 +120,7 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
                     raw.count { it == ':' } < 2) return null
             } else if (raw.any { !(it.isDigit() || it == '.') }) return null
             return try {
-                InetAddress.getByName(raw).address.takeIf { it.size == if (ipv6) 16 else 4 }
+                InetAddress.getByName(raw).address.takeIf { it.size == (if (ipv6) 16 else 4) }
             } catch (_: Exception) { null }
         }
 
