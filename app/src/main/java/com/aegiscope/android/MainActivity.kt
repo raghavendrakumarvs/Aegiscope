@@ -1411,7 +1411,7 @@ class MainActivity : AppCompatActivity() {
             servicePrefs.getString(OfflineVpnService.KEY_MODE, "OFF") == "OFF" &&
             servicePrefs.getString(OfflineVpnService.KEY_ERROR, "").isNullOrBlank()) {
             render()
-            toast("Network protection stopped. VPN interface released.")
+            toast("Network protection stopped. Local VPN resources have been closed.")
             return
         }
         if (attempt >= 12) {
