@@ -51,7 +51,7 @@ object DnsWireParser {
 
             val answers = ArrayList<DnsAnswer>()
             repeat(answerCount) {
-                val name = readName(data, cursor, end) ?: return null
+                val name = readName(data, cursor, end, offset) ?: return null
                 cursor = name.nextOffset
                 if (cursor + 10 > end) return null
                 val type = u16(data, cursor)
