@@ -39,9 +39,11 @@ This branch is the 2.0 working line, based on the 1.1 feature set. It adds a pro
 - App UID/package attribution is used when available. Ambiguous attribution remains unknown or selected-app-group.
 
 ### Threat intelligence and local IOC feeds
-- The default no-key feeds are Feodo Tracker's recommended botnet C2 IP blocklist and Spamhaus DROP IPv4/IPv6 network ranges. They are downloaded directly from the providers; no Aegiscope backend or user account is involved.
+- The default no-key feeds are CERT Polska's Warning List of phishing domains, Feodo Tracker's recommended botnet C2 IP blocklist and Spamhaus DROP IPv4/IPv6 network ranges. They are downloaded directly from the providers; no Aegiscope backend or user account is involved.
+- CERT Polska domains and their subdomains are matched locally according to the source's published rules; parent domains are not matched. Its Warning List is refreshed on a separate 15-minute best-effort WorkManager schedule, matching CERT Polska's recommendation as closely as Android permits.
 - Spamhaus DROP ranges are matched locally using CIDR prefix matching. Its source timestamp and copyright/attribution text are retained with the local feed revision; downloads are throttled to no more than once per day.
 - Feodo Tracker's recommended IP list is downloaded directly and refreshed by the configured WorkManager schedule. The feed is provided by abuse.ch under CC0 terms.
+- CERT Polska's Warning List is publicly available for any purpose, including commercial use. Aegiscope identifies the source without implying endorsement or partnership.
 - WorkManager queues an initial feed download on first launch when network connectivity is available, then schedules network-constrained refreshes at the selected interval. Android battery/network policies can delay background execution.
 - Optional ThreatFox and URLhaus sources remain available for advanced users who provide their own abuse.ch key. The key is encrypted with AES-GCM using an Android Keystore-generated key. These providers have separate authentication, fair-use and commercial-use conditions.
 - The matcher supports exact domain/IP indicators and IPv4/IPv6 CIDR ranges. URL paths, file hashes and IP:port values are not matched by the current network monitor.
