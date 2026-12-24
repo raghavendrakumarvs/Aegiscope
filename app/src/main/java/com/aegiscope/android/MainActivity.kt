@@ -441,7 +441,7 @@ class MainActivity : AppCompatActivity() {
     private fun visibleProtectionApps(): List<AppInfo> = apps.filter { app ->
         (app.appName.contains(protectQuery, true) || app.packageName.contains(protectQuery, true)) &&
         when (protectFilter) {
-            "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE || app.aiStatus == AiStatus.ML_COMPONENTS
+            "AI apps" -> app.aiStatus == AiStatus.IDENTIFIED || app.aiStatus == AiStatus.PROBABLE
             "Selected" -> app.packageName in blocked
             else -> true
         }
