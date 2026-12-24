@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - main
+      - rebuild/**
   workflow_dispatch:
 
 permissions:
@@ -60,7 +61,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v6
         with:
-          name: Aegiscope-1.1-debug
+          name: Aegiscope-2.0-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
