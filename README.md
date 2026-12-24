@@ -39,15 +39,14 @@ This branch is the 2.0 working line, based on the 1.1 feature set. It adds a pro
 - App UID/package attribution is used when available. Ambiguous attribution remains unknown or selected-app-group.
 
 ### Threat intelligence and local IOC feeds
-- ThreatFox and URLhaus community feeds are downloaded directly by the Android app; observed device traffic, app inventory and network events are never uploaded to providers.
-- A personal free abuse.ch Auth-Key is required for these authenticated community APIs. The user enters the key once in the IOC Feed Manager; Aegiscope encrypts it with AES-GCM using an Android Keystore-generated key. No shared credential is embedded in the APK or repository.
-- WorkManager schedules a network-constrained refresh every 6 hours and supports a manual Update Now action. Android battery/network policies can delay background execution.
-- ThreatFox uses its rolling 7-day recent-IOC API. Indicators are merged incrementally and retain a source-derived 180-day expiry boundary; expired records are pruned from the local database.
-- URLhaus uses its authenticated recent CSV export. Aegiscope extracts hostnames/IPs only from currently online malware-distribution URLs and applies the export's 30-day recency window.
-- Only exact-match domain, IPv4 and IPv6 indicators are imported. URL paths, hashes, IP:port values and other unsupported indicator types are not matched by the current network monitor.
-- Each provider is updated independently. Failed, malformed or empty responses do not replace the previous valid indicator data. Feed status, last successful update and errors are shown in the IOC Feed Manager.
-- Community source credits and provider links are displayed in the app. ThreatFox is operated by abuse.ch; URLhaus is operated by abuse.ch in partnership with Spamhaus. Feodo Tracker is acknowledged as an additional community source but is not an active ingestion source in this build.
-- Community API access is subject to provider fair-use terms; commercial or for-profit usage may require an enhanced subscription. Review provider terms before public/commercial distribution.
+- The default no-key feeds are Feodo Tracker's recommended botnet C2 IP blocklist and Spamhaus DROP IPv4/IPv6 network ranges. They are downloaded directly from the providers; no Aegiscope backend or user account is involved.
+- Spamhaus DROP ranges are matched locally using CIDR prefix matching. Its source timestamp and copyright/attribution text are retained with the local feed revision; downloads are throttled to no more than once per day.
+- Feodo Tracker's recommended IP list is downloaded directly and refreshed by the configured WorkManager schedule. The feed is provided by abuse.ch under CC0 terms.
+- WorkManager queues an initial feed download on first launch when network connectivity is available, then schedules network-constrained refreshes at the selected interval. Android battery/network policies can delay background execution.
+- Optional ThreatFox and URLhaus sources remain available for advanced users who provide their own abuse.ch key. The key is encrypted with AES-GCM using an Android Keystore-generated key. These providers have separate authentication, fair-use and commercial-use conditions.
+- The matcher supports exact domain/IP indicators and IPv4/IPv6 CIDR ranges. URL paths, file hashes and IP:port values are not matched by the current network monitor.
+- Each provider is updated independently. Failed, malformed or empty responses do not replace the previous valid indicator data. Feed status and last successful update are shown in the Threat Protection screen.
+- Provider credits and links are displayed in the app. Spamhaus DROP requires attribution to The Spamhaus Project and must not be downloaded more than once per day.
 - CSV import remains available as an advanced/manual option; it is not required for normal feed operation.
 
 ## Important visibility and accuracy limits
@@ -82,7 +81,7 @@ APK output:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The GitHub Actions artifact is named `Aegiscope-2.0-debug`.
+The GitHub Actions artifact is named `Aegiscope-2.0.6-debug` for this build.
 
 
 ### Stable CI debug signing
@@ -93,7 +92,7 @@ GitHub Actions installable APKs use a persistent project development signing key
 The 2.0 proof of concept includes Firestack, pinned to `com.celzero:firestack:d56e399fd5@aar`, under the Mozilla Public License 2.0. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt). No Firestack source files have been modified.
 
 ## Internet connectivity and privacy
-- An internet connection is required to download and update supported threat-intelligence feeds (currently ThreatFox and URLhaus). A personal abuse.ch Auth-Key is required for these provider APIs.
+- An internet connection is required to download and update the default Feodo Tracker and Spamhaus DROP threat feeds. No account or API key is required for these feeds. Optional ThreatFox and URLhaus updates require a personal abuse.ch key.
 - Feed updates are the app's intended internet dependency. Application intelligence, privacy assessment, network monitoring, matching against indicators already downloaded, and network protection are processed locally on the Android device. Previously downloaded indicators remain available for offline matching.
 - Feed providers may receive standard connection metadata when Aegiscope requests updates, such as the public IP address, request time and client information exposed by the connection. The exact metadata depends on the network and HTTP client behaviour.
 - Aegiscope does not upload installed-app inventory, monitored network traffic, DNS queries, observed destination IPs, IOC matches or device activity to Aegiscope or feed-provider servers.
