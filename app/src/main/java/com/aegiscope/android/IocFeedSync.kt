@@ -143,10 +143,10 @@ object IocFeedSync {
                 database.replaceFeed("feodo-tracker", indicators, "recommended-ip-list")
             }
 
-            val spamhausLastSuccess = database.feedStatuses()
-                .firstOrNull { it.feedId == "spamhaus-drop" }?.lastSuccessEpochSeconds ?: 0L
+            val spamhausLastAttempt = database.feedStatuses()
+                .firstOrNull { it.feedId == "spamhaus-drop" }?.lastAttemptEpochSeconds ?: 0L
             val now = System.currentTimeMillis() / 1000
-            if (now - spamhausLastSuccess >= TimeUnit.HOURS.toSeconds(24)) {
+            if (now - spamhausLastAttempt >= TimeUnit.HOURS.toSeconds(24)) {
                 execute("spamhaus-drop") {
                     val (indicators, sourceRevision) = fetchSpamhausDrop()
                     database.replaceFeed("spamhaus-drop", indicators, sourceRevision)
