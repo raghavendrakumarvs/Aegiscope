@@ -437,9 +437,14 @@ class OfflineVpnService : VpnService() {
             val descriptor = vpnInterface
             if (descriptor != null) {
                 try {
-                    descriptor.close()
+                    try {
+                        descriptor.closeWithError("Aegiscope VPN stopped")
+                        MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed_with_error")
+                    } catch (_: Exception) {
+                        descriptor.close()
+                        MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed")
+                    }
                     vpnInterface = null
-                    MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed")
                 } catch (error: Exception) {
                     failure = listOfNotNull(
                         failure,
