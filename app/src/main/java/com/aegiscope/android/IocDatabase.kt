@@ -253,7 +253,6 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
-    @Synchronized
     fun indicatorCountsByFeed(nowEpochSeconds: Long = System.currentTimeMillis() / 1000): Map<String, Int> {
         val counts = linkedMapOf<String, Int>()
         readableDatabase.rawQuery(
@@ -265,6 +264,7 @@ class IocDatabase(context: Context) : SQLiteOpenHelper(
         return counts
     }
 
+    @Synchronized
     fun feedStatuses(): List<IocFeedStatus> {
         val result = ArrayList<IocFeedStatus>()
         readableDatabase.query(
