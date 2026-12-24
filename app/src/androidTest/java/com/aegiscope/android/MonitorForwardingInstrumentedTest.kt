@@ -58,15 +58,23 @@ class MonitorForwardingInstrumentedTest {
                 !state.getBoolean(OfflineVpnService.KEY_ACTIVE, true) &&
                     state.getString(OfflineVpnService.KEY_MODE, "MONITOR") == "OFF"
             })
-            assertTrue("Android VPN network remained after Stop in cycle $cycle", waitFor(15_000) {
+            val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
+            val vpnReleased = waitFor(15_000) {
                 val manager = context.getSystemService(ConnectivityManager::class.java)
                 manager.allNetworks.none { network ->
                     manager.getNetworkCapabilities(network)
                         ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
                 }
-            })
-
-            val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
+            }
+            val releaseDiagnostics = if (diagnostics.exists()) {
+                diagnostics.readLines().takeLast(100).joinToString("\n")
+            } else {
+                "No local VPN diagnostics file was created."
+            }
+            assertTrue(
+                "Android VPN network remained after Stop in cycle $cycle. Diagnostics:\n$releaseDiagnostics",
+                vpnReleased
+            )
             assertTrue("Monitor diagnostics were not created", diagnostics.exists())
             assertTrue("Stop completion was not recorded", diagnostics.readText().contains("vpn_stop=completed"))
             val quietSize = waitForQuietFile(diagnostics, 2_000)
