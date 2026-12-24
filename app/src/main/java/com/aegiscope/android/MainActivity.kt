@@ -1077,7 +1077,7 @@ class MainActivity : AppCompatActivity() {
         val configured = IocCredentialStore.hasKey(this)
         val credential = card()
         credential.addView(label("OPTIONAL ADVANCED SOURCES", 13, TEAL, true))
-        credential.addView(label(if (configured) "Optional personal abuse.ch key is saved encrypted with Android Keystore. This adds ThreatFox and URLhaus data." else "No key is needed for the built-in Feodo Tracker and Spamhaus feeds. Advanced users may add a personal abuse.ch key to include ThreatFox and URLhaus.", 12, MUTED))
+        credential.addView(label(if (configured) "Optional personal abuse.ch key is saved encrypted with Android Keystore. This adds ThreatFox and URLhaus data." else "No key is needed for the built-in CERT Polska, Feodo Tracker and Spamhaus feeds. Advanced users may add a personal abuse.ch key to include ThreatFox and URLhaus.", 12, MUTED))
         primary(credential, if (configured) "Replace provider key" else "Add optional provider key") { configureAbuseKey() }
         if (configured) secondary(credential, "Remove saved provider key") {
             IocCredentialStore.clear(this)
@@ -1097,7 +1097,7 @@ class MainActivity : AppCompatActivity() {
 
         content.addView(section("FEED STATUS"))
         if (statuses.isEmpty()) {
-            content.addView(info("Threat feeds have not been downloaded yet", "Connect to the internet and tap Update threat intelligence. The built-in community feeds do not require an account or key.", MUTED))
+            content.addView(info("Threat feeds have not been downloaded yet", "Connect to the internet and tap Update threat intelligence. The built-in CERT Polska, Feodo Tracker and Spamhaus feeds do not require an account or key.", MUTED))
         } else {
             statuses.forEach { status ->
                 val item = card()
@@ -1279,7 +1279,7 @@ class MainActivity : AppCompatActivity() {
         note("Network totals show traffic volume attributed to an app; they do not reveal destinations or payload contents and cannot establish whether sensitive data was transmitted.")
         note("Permission grants alone do not prove use or transmission. VPN blocking requires device-level validation and does not restrict local data access.")
         note("Encrypted DNS protocols (DoH, DoT and DoQ) hide query names. Aegiscope does not decrypt TLS or capture application payloads.")
-        note("Threat intelligence is downloaded directly from the Feodo Tracker and Spamhaus DROP community feeds without requiring an account or API key. Optional ThreatFox and URLhaus sources can be enabled with a personal abuse.ch key. Feed updates are stored locally; background refresh is scheduled every six hours when Android permits.")
+        note("Threat intelligence is downloaded directly from CERT Polska, Feodo Tracker and Spamhaus DROP community feeds without requiring an account or API key. Optional ThreatFox and URLhaus sources can be enabled with a personal abuse.ch key. Feed updates are stored locally; background refresh is scheduled every six hours when Android permits.")
         note("Feodo Tracker is provided by abuse.ch under its CC0 terms. Spamhaus DROP is free to use with required attribution and a maximum daily download frequency. See Threat Protection for source links and attribution.")
         note("Firewall and monitor modes use the same Android VPN slot and cannot run simultaneously. The 2.0 monitor still requires physical-device validation.")
         note("Optional ThreatFox and URLhaus access is subject to abuse.ch authentication, fair-use and commercial-use terms. Any personal provider key is encrypted using Android Keystore.")
