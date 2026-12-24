@@ -734,6 +734,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareFirewall() {
         if (blocked.isEmpty()) { toast("Select at least one application."); return }
+        monitorModeRequested = false
+        emergencyModeRequested = false
+        requestVpnPermissionOrStart()
+    }
+
+    private fun prepareMonitor() {
+        if (monitored.isEmpty()) { toast("Select at least one application to monitor."); return }
+        monitorModeRequested = true
         emergencyModeRequested = false
         requestVpnPermissionOrStart()
     }
@@ -744,6 +752,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. Keep Aegiscope open so you can stop the mode. Continue?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Block all apps") { _, _ ->
+                monitorModeRequested = false
                 emergencyModeRequested = true
                 requestVpnPermissionOrStart()
             }.show()
@@ -751,10 +760,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestVpnPermissionOrStart() {
         val intent = VpnService.prepare(this)
-        if (intent != null) vpnPermission.launch(intent) else startFirewall(emergencyModeRequested)
+        if (intent != null) vpnPermission.launch(intent)
+        else if (monitorModeRequested) startMonitor() else startFirewall(emergencyModeRequested)
     }
 
     private fun startFirewall(emergency: Boolean = false) {
+        monitorModeRequested = false
         val intent = Intent(this, OfflineVpnService::class.java).apply {
             action = OfflineVpnService.ACTION_START
             putStringArrayListExtra(OfflineVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(blocked))
@@ -767,9 +778,23 @@ class MainActivity : AppCompatActivity() {
         content.postDelayed({ render() }, 1200)
     }
 
+    private fun startMonitor() {
+        monitorModeRequested = false
+        val intent = Intent(this, OfflineVpnService::class.java).apply {
+            action = OfflineVpnService.ACTION_START_MONITOR
+            putStringArrayListExtra(OfflineVpnService.EXTRA_MONITORED_PACKAGES, ArrayList(monitored))
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent) else startService(intent)
+            toast("Network monitor start requested. Android is establishing the local VPN.")
+        } catch (e: Exception) { toast("Unable to start network monitor: " + e.message) }
+        content.postDelayed({ render() }, 1200)
+    }
+
     private fun stopFirewall() {
+        monitorModeRequested = false
         startService(Intent(this, OfflineVpnService::class.java).apply { action = OfflineVpnService.ACTION_STOP })
-        toast("Firewall stop requested.")
+        toast("Network protection stop requested.")
         content.postDelayed({ render() }, 600)
     }
 
