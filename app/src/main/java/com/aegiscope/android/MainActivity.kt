@@ -985,6 +985,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareFirewall() {
         if (blocked.isEmpty()) { toast("Select at least one application."); return }
+        val currentMode = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+            .getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
+        if (active() && currentMode == "MONITOR") {
+            AlertDialog.Builder(this)
+                .setTitle("Switch from Monitor to Protect?")
+                .setMessage("Starting network blocking will stop passive monitoring because Android allows only one active VPN per user profile. Continue?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Switch to Protect") { _, _ ->
+                    monitorModeRequested = false
+                    emergencyModeRequested = false
+                    requestVpnPermissionOrStart()
+                }.show()
+            return
+        }
         monitorModeRequested = false
         emergencyModeRequested = false
         requestVpnPermissionOrStart()
@@ -992,6 +1006,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareMonitor() {
         if (monitored.isEmpty()) { toast("Select at least one application to monitor."); return }
+        val currentMode = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+            .getString(OfflineVpnService.KEY_MODE, "OFF").orEmpty()
+        if (active() && currentMode == "FIREWALL") {
+            AlertDialog.Builder(this)
+                .setTitle("Switch from Protect to Monitor?")
+                .setMessage("Starting passive monitoring will stop the active network blocking rules because Android allows only one active VPN per user profile. Continue?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Switch to Monitor") { _, _ ->
+                    monitorModeRequested = true
+                    emergencyModeRequested = false
+                    requestVpnPermissionOrStart()
+                }.show()
+            return
+        }
         monitorModeRequested = true
         emergencyModeRequested = false
         requestVpnPermissionOrStart()
@@ -1000,7 +1028,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmEmergencyMode() {
         AlertDialog.Builder(this)
             .setTitle("Activate emergency block-all?")
-            .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. Keep Aegiscope open so you can stop the mode. Continue?")
+            .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. It also stops any active monitoring session. Keep Aegiscope open so you can stop the mode. Continue?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Block all apps") { _, _ ->
                 monitorModeRequested = false
