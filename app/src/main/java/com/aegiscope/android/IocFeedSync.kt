@@ -169,8 +169,6 @@ object IocFeedSync {
         return IocSyncSummary(succeeded, failed, imported, details)
     }
 
-    private fun nowSeconds(): Long = System.currentTimeMillis() / 1000
-
     internal fun fetchCertPolska(): List<ThreatIndicator> {
         val bytes = request(
             URL("https://hole.cert.pl/domains/v2/domains.txt"),
@@ -200,7 +198,12 @@ object IocFeedSync {
         return indicators
     }
 
+    @Synchronized
     internal fun refreshCertPolska(database: IocDatabase): Int {
+        val now = System.currentTimeMillis() / 1000
+        val lastSuccess = database.feedStatuses()
+            .firstOrNull { it.feedId == "cert-polska" }?.lastSuccessEpochSeconds ?: 0L
+        if (now - lastSuccess < TimeUnit.MINUTES.toSeconds(15)) return 0
         val indicators = fetchCertPolska()
         return database.replaceFeed("cert-polska", indicators, "CERT Polska Warning List v2; 6-month source window")
     }
