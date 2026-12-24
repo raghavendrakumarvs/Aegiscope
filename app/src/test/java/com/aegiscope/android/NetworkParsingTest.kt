@@ -66,6 +66,14 @@ class NetworkParsingTest {
         assertEquals(60L, parsed.answers.single().ttlSeconds)
     }
 
+    @Test fun parsesLengthPrefixedDnsOverTcpFrame() {
+        val frame = byteArrayOf(0, dnsQuery.size.toByte()) + dnsQuery
+        val parsed = DnsWireParser.parseTcpFrame(frame)!!
+        assertEquals("example.com", parsed.questions.single().name)
+        assertFalse(parsed.isResponse)
+        assertNull(DnsWireParser.parseTcpFrame(frame.copyOf(frame.size - 1)))
+    }
+
     @Test fun parsesDnsWithNonZeroPacketOffsetAndRelativeCompressionPointers() {
         val prefixed = byteArrayOf(9, 9, 9) + hex(
             "123481800001000100000000" +
