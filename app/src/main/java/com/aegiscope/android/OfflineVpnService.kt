@@ -7,8 +7,11 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import com.celzero.firestack.intra.Intra
 import com.celzero.firestack.intra.Tunnel
 import java.io.FileInputStream
@@ -332,8 +335,18 @@ class OfflineVpnService : VpnService() {
         }
         if (packetThread?.isAlive == false) packetThread = null
 
-        val released = firestackTunnel == null && vpnInterface == null
-        if (released && failure == null) {
+        val resourcesClosed = firestackTunnel == null && vpnInterface == null
+        if (resourcesClosed && failure == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            var attempts = 0
+            while (hasOwnedVpnNetwork() && attempts < 20) {
+                SystemClock.sleep(100)
+                attempts++
+            }
+            if (hasOwnedVpnNetwork()) {
+                failure = "Android still reports Aegiscope's VPN network as active after tunnel and descriptor closure."
+            }
+        }
+        if (resourcesClosed && failure == null) {
             saveState(false, emptySet(), "", false, "OFF")
             return true
         }
@@ -341,6 +354,20 @@ class OfflineVpnService : VpnService() {
         val message = failure ?: "VPN resources have not yet been confirmed as released."
         saveState(true, previousPackages, message, false, previousMode.ifBlank { "MONITOR" })
         return false
+    }
+
+    /**
+     * Android 11+ exposes the owning UID for a VPN Network to its owner.
+     * Use it to avoid treating a preference update as proof that our VPN disappeared.
+     */
+    private fun hasOwnedVpnNetwork(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        return connectivity.allNetworks.any { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network)
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
+                capabilities.ownerUid == applicationInfo.uid
+        }
     }
 
     override fun onRevoke() {
