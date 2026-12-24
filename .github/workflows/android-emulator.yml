@@ -70,6 +70,8 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell appops set com.aegiscope.android ACTIVATE_VPN allow
             adb install -r probe/build/outputs/apk/debug/probe-debug.apk
             gradle --no-daemon :app:connectedDebugAndroidTest
 
