@@ -479,7 +479,12 @@ class CertPolskaRefreshWorker(context: Context, parameters: WorkerParameters) : 
                 IocFeedSync.refreshCertPolska(database)
             }
             Result.success()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            runCatching {
+                IocDatabase(applicationContext).use { database ->
+                    database.recordFeedFailure("cert-polska", error.javaClass.simpleName)
+                }
+            }
             Result.retry()
         }
     }
