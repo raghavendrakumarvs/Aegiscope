@@ -40,8 +40,11 @@ This branch is the 2.0 working line, based on the 1.1 feature set. It adds a pro
 
 ### IOC correlation status
 - The local exact-match matcher supports normalized domain, IPv4 and IPv6 indicators with expiry handling.
-- The current monitor starts with an empty IOC set. Persistent IOC storage, CSV/STIX import, trusted feed ingestion and automatic updates are not implemented yet.
-- Do not interpret the current POC as providing live threat-intelligence detection until IOC data sources are configured and validated.
+- A local SQLite IOC database stores normalized domain, IPv4 and IPv6 indicators with source metadata and expiry handling.
+- Users can manually import a validated CSV file from Settings or Network Protection. Required columns: `type,value`; optional columns: `category,severity,confidence,source,expires_at_epoch`.
+- CSV import is bounded to 4 MB / 100,000 indicators, rejects malformed or invalid rows, and replaces the previous user-import snapshot transactionally so failed imports do not destroy the last known-good data.
+- The monitor loads active local indicators when it starts and performs exact local matches. The database is empty until the user imports a feed.
+- Automated provider ingestion, secure API-key storage, scheduled refresh and STIX import are not implemented yet. Do not interpret the current POC as providing automatically refreshed threat intelligence.
 
 ## Important visibility and accuracy limits
 - DNS names are visible only when the query passes through the monitor. DNS over HTTPS, DNS over TLS and DNS over QUIC conceal query names.
@@ -57,7 +60,7 @@ This branch is the 2.0 working line, based on the 1.1 feature set. It adds a pro
 - Kotlin Android application with native Android views.
 - Android PackageManager, supported permission/AppOps/settings APIs and NetworkStatsManager.
 - Android VpnService with Firestack `d56e399fd5` for the 2.0 forwarding proof of concept.
-- Local in-memory network event journal and exact-match IOC engine.
+- Bounded in-memory network event journal, SQLite-backed IOC database, CSV importer and exact-match IOC engine.
 - JUnit tests for access footprint, packet/DNS parsing, IOC normalization and TCP handshake state.
 - GitHub Actions runs unit tests, assembles a debug APK and publishes the APK plus SHA-256 checksum.
 
