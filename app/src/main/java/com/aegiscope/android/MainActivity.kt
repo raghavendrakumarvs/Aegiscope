@@ -1105,7 +1105,7 @@ class MainActivity : AppCompatActivity() {
                     "cert-polska" -> "CERT Polska · phishing domains"
                     "threatfox" -> "ThreatFox · optional abuse.ch"
                     "urlhaus" -> "URLhaus · optional abuse.ch"
-                    "feodo-tracker" -> "Feodo Tracker · botnet C2 addresses"
+                    "feodo-tracker" -> "Feodo Tracker · malware server addresses"
                     "spamhaus-drop" -> "Spamhaus DROP · malicious network ranges"
                     else -> status.feedId
                 }
@@ -1122,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
         credits.addView(label("Phishing and fraudulent domains. The source permits use for any purpose, including commercial use. Aegiscope is an independent user and is not endorsed by CERT Polska or NASK.", 12, MUTED))
         secondary(credits, "CERT Polska source, formats and usage policy") { openExternal("https://cert.pl/en/warning-list/") }
         credits.addView(label("Feodo Tracker", 15, WHITE, true))
-        credits.addView(label("Recommended botnet command-and-control IP blocklist. Downloaded directly without an API key.", 12, MUTED))
+        credits.addView(label("Recommended botnet command-and-control IP blocklist. Downloaded directly without an API key; Aegiscope rejects source snapshots older than 48 hours.", 12, MUTED))
         secondary(credits, "Feodo Tracker feed and terms") { openExternal("https://feodotracker.abuse.ch/blocklist/") }
         credits.addView(label("Spamhaus DROP", 15, WHITE, true).apply { setPadding(0, dp(10), 0, dp(2)) })
         credits.addView(label("High-confidence malicious IPv4/IPv6 network ranges. Requires attribution to The Spamhaus Project; automated downloads are limited to once per day.", 12, MUTED))
