@@ -176,7 +176,7 @@ object IocFeedSync {
             mapOf("Accept" to "text/plain")
         )
         val now = System.currentTimeMillis() / 1000
-        val indicators = String(bytes, StandardCharsets.UTF_8).lineSequence()
+        val indicators = String(bytes, StandardCharsets.UTF_8).removePrefix("\uFEFF").lineSequence()
             .map { it.trim().removeSuffix(".") }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .mapNotNull { raw ->
