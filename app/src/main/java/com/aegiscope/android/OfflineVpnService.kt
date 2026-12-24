@@ -338,39 +338,32 @@ class OfflineVpnService : VpnService() {
         val previousPackages = state.getStringSet(KEY_ACTIVE_PACKAGES, emptySet()).orEmpty().toSet()
         var failure: String? = null
 
-        // Firestack duplicates the TUN descriptor internally. Disconnect() cancels its
-        // tunnel context, but its endpoint waiter may take several seconds to observe
-        // cancellation and destroy the userspace stack. Keep both descriptors alive
-        // until Firestack reports that the tunnel is actually disconnected.
         MonitorDiagnostics.record(this, "vpn_stop=requested mode=$previousMode")
         val tunnel = firestackTunnel
         if (tunnel != null) {
             try {
+                // Match Firestack's documented integration lifecycle: disconnect the
+                // userspace tunnel, then release the Android-owned TUN descriptor and
+                // let the service exit. Do not gate shutdown on isConnected polling;
+                // that status can lag cancellation and previously kept the VPN alive.
                 tunnel.disconnect()
-                val deadline = SystemClock.elapsedRealtime() + FIRESTACK_STOP_TIMEOUT_MS
-                while (tunnel.isConnected && SystemClock.elapsedRealtime() < deadline) {
-                    SystemClock.sleep(100)
-                }
-                if (tunnel.isConnected) {
-                    failure = "Firestack has not finished releasing its TUN endpoint. The VPN interface is being kept open; retry Stop."
-                    MonitorDiagnostics.record(this, "vpn_stop=firestack_timeout")
-                } else {
-                    firestackTunnel = null
-                    MonitorDiagnostics.record(this, "vpn_stop=firestack_released")
-                }
+                firestackTunnel = null
+                MonitorDiagnostics.record(this, "vpn_stop=firestack_disconnect_requested")
             } catch (error: Exception) {
                 failure = "Firestack tunnel shutdown failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                MonitorDiagnostics.record(this, "vpn_stop=firestack_disconnect_failed type=${error.javaClass.simpleName}")
             }
         }
 
-        // Do not close Android's original descriptor while Firestack still owns its
-        // duplicate. Closing only after the tunnel is down prevents a half-torn-down VPN.
+        // disconnect() cancels Firestack's duplicate descriptor; close the service's
+        // original descriptor immediately so Android can revoke this VPN interface.
         if (firestackTunnel == null) {
             val descriptor = vpnInterface
             if (descriptor != null) {
                 try {
                     descriptor.close()
                     vpnInterface = null
+                    MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed")
                 } catch (error: Exception) {
                     failure = listOfNotNull(
                         failure,
@@ -380,10 +373,7 @@ class OfflineVpnService : VpnService() {
             }
         }
 
-        if (firestackTunnel == null && vpnInterface == null) {
-            firestackBridge = null
-            MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed")
-        }
+        if (firestackTunnel == null && vpnInterface == null) firestackBridge = null
 
         packetThread?.interrupt()
         packetThread?.let { thread ->
@@ -397,25 +387,19 @@ class OfflineVpnService : VpnService() {
         }
         if (packetThread?.isAlive == false) packetThread = null
 
-        val resourcesClosed = firestackTunnel == null && vpnInterface == null &&
+        val resourcesReleased = firestackTunnel == null && vpnInterface == null &&
             (packetThread == null || !packetThread!!.isAlive)
-
-        if (resourcesClosed) {
-            MonitorDiagnostics.record(this, "vpn_stop=local_resources_released")
-        }
-
-        if (resourcesClosed && failure == null) {
+        if (resourcesReleased && failure == null) {
             saveState(false, emptySet(), "", false, "OFF")
             MonitorDiagnostics.record(this, "vpn_stop=completed")
             return true
         }
 
         val message = failure ?: "VPN resources have not yet been confirmed as released."
-        MonitorDiagnostics.record(this, "vpn_stop=incomplete reason=${if (failure?.contains("Firestack") == true) "firestack" else if (failure?.contains("interface close") == true) "tun_close" else "thread_or_resource"}")
+        MonitorDiagnostics.record(this, "vpn_stop=incomplete")
         saveState(true, previousPackages, message, false, previousMode.ifBlank { "MONITOR" })
         return false
     }
-
     override fun onRevoke() {
         stopFirewall()
         stopForeground(STOP_FOREGROUND_REMOVE)
