@@ -86,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: Aegiscope-2.0.11-emulator-test-reports
+          name: Aegiscope-2.1.0-rc1-emulator-test-reports
           path: |
             app/build/reports/androidTests/connected/**
             app/build/outputs/androidTest-results/connected/**
@@ -97,7 +97,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v6
         with:
-          name: Aegiscope-2.0.11-emulator-tested
+          name: Aegiscope-2.1.0-rc1-emulator-tested
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
