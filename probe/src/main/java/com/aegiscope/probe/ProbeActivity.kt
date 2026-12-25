@@ -38,7 +38,13 @@ class ProbeActivity : Activity() {
                 DatagramSocket().use { socket ->
                     socket.soTimeout = 5_000
                     val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
-                    val dnsServer = connectivity.allNetworks.asSequence()
+                    val activeNetwork = connectivity.activeNetwork
+                    val activeDns = activeNetwork?.let { network ->
+                        if (connectivity.getNetworkCapabilities(network)
+                                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) null
+                        else connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
+                    }
+                    val dnsServer = activeDns ?: connectivity.allNetworks.asSequence()
                         .filter { network ->
                             connectivity.getNetworkCapabilities(network)
                                 ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true
