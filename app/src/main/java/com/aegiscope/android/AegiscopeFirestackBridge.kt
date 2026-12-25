@@ -48,8 +48,8 @@ class AegiscopeFirestackBridge(
 
     fun callbackSummary(): String =
         "bind4=${bind4Count.get()} bind6=${bind6Count.get()} protect=${protectCount.get()} " +
-            "flow=${flowCount.get()} inflow=${inflowCount.get()} " +
-            "dns_query=${dnsQueryCount.get()} dns_response=${dnsResponseCount.get()}"
+            "flow=${flowCount.get()} tcp_flow=${tcpFlowCount.get()} udp_flow=${udpFlowCount.get()} " +
+            "inflow=${inflowCount.get()} dns_query=${dnsQueryCount.get()} dns_response=${dnsResponseCount.get()}"
 
     /**
      * Called only after Firestack reports that its underlying netstack is disabled.
