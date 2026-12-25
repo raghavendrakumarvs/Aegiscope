@@ -96,6 +96,14 @@ class AegiscopeFirestackBridge(
      * own outbound sockets to that network can feed them back into the TUN and stall
      * every monitored app. Select a connected non-VPN network instead.
      */
+    fun underlyingDnsServers(): List<String> {
+        val network = underlyingNetwork() ?: return emptyList()
+        return connectivity.getLinkProperties(network)?.dnsServers.orEmpty()
+            .mapNotNull { it.hostAddress?.substringBefore('%') }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
     fun underlyingNetwork(): Network? {
         return connectivity.allNetworks
             .mapNotNull { network ->
