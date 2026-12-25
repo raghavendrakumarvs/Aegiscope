@@ -288,6 +288,7 @@ class AegiscopeFirestackBridge(
             noblock = true
         }
         dnsQueryCount.incrementAndGet()
+        MonitorDiagnostics.record(vpnService, "dns_query uid=$uid qtype=$qtyp origin=$origin")
         val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
