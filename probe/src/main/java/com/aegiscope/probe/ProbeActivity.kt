@@ -35,8 +35,17 @@ class ProbeActivity : Activity() {
                 val query = dnsQuery("example.com")
                 DatagramSocket().use { socket ->
                     socket.soTimeout = 5_000
-                    val destination = InetAddress.getByName("1.1.1.1")
-                    socket.send(DatagramPacket(query, query.size, destination, 53))
+                    val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+                    val dnsServer = connectivity.allNetworks.asSequence()
+                        .filter { network ->
+                            connectivity.getNetworkCapabilities(network)
+                                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true
+                        }
+                        .mapNotNull { network ->
+                            connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
+                        }
+                        .firstOrNull() ?: throw IllegalStateException("No underlying DNS server")
+                    socket.send(DatagramPacket(query, query.size, dnsServer, 53))
                     val response = ByteArray(1500)
                     val packet = DatagramPacket(response, response.size)
                     socket.receive(packet)
