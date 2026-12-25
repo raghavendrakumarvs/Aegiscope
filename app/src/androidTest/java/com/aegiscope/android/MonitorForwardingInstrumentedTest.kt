@@ -93,7 +93,7 @@ class MonitorForwardingInstrumentedTest {
                 }.toList().takeLast(80).joinToString(" | ")
             val appPid = device.executeShellCommand("pidof com.aegiscope.android").trim()
             val appFds = if (appPid.isNotEmpty()) {
-                device.executeShellCommand("run-as com.aegiscope.android ls -l /proc/self/fd").lineSequence().toList()
+                device.executeShellCommand("run-as com.aegiscope.android ls -l /proc/$appPid/fd").lineSequence().toList()
                     .takeLast(100).joinToString(" | ")
             } else {
                 "Aegiscope process is not running."
