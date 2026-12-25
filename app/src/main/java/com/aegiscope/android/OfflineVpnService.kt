@@ -339,6 +339,11 @@ class OfflineVpnService : VpnService() {
         var failure: String? = null
 
         MonitorDiagnostics.record(this, "vpn_stop=requested mode=$previousMode")
+        // Close the callback bridge first. Firestack cancellation is asynchronous;
+        // callbacks arriving after this point must not protect/bind sockets or write events.
+        firestackBridge?.close()
+        MonitorDiagnostics.record(this, "vpn_stop=bridge_callbacks_disabled")
+
         val tunnel = firestackTunnel
         if (tunnel != null) {
             try {
