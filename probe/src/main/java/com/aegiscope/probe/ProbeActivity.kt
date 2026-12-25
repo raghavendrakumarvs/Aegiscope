@@ -6,8 +6,8 @@ import android.widget.TextView
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 
 class ProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,13 +25,11 @@ class ProbeActivity : Activity() {
                 dnsOk = !InetAddress.getByName(dnsHost).isAnyLocalAddress
             } catch (error: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
-                val connection = URL("https://example.com/").openConnection() as HttpsURLConnection
-                connection.connectTimeout = 8_000
-                connection.readTimeout = 8_000
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("Connection", "close")
-                tcpOk = connection.responseCode in 200..399
-                connection.disconnect()
+                // Use a literal IP so this isolates TCP forwarding from the system-DNS test.
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("1.1.1.1", 443), 8_000)
+                    tcpOk = socket.isConnected
+                }
             } catch (error: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
                 val query = dnsQuery(dnsHost)
