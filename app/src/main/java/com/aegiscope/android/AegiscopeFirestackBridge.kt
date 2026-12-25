@@ -104,16 +104,24 @@ class AegiscopeFirestackBridge(
             .distinct()
     }
 
+    private fun isUsableUnderlying(network: Network): Boolean {
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
     fun underlyingNetwork(): Network? {
+        // The active default network must win. Preferring any validated Wi-Fi network
+        // can bind protected sockets to a non-default/stale network when cellular is active.
+        val active = connectivity.activeNetwork
+        if (active != null && isUsableUnderlying(active)) {
+            MonitorDiagnostics.record(vpnService, "underlying_network=active")
+            return active
+        }
         return connectivity.allNetworks
+            .filter(::isUsableUnderlying)
             .mapNotNull { network ->
-                connectivity.getNetworkCapabilities(network)?.let { capabilities ->
-                    network to capabilities
-                }
-            }
-            .filter { (_, capabilities) ->
-                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                connectivity.getNetworkCapabilities(network)?.let { network to it }
             }
             .maxByOrNull { (_, capabilities) ->
                 (if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
