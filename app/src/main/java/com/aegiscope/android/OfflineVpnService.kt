@@ -217,10 +217,15 @@ class OfflineVpnService : VpnService() {
             firestackBridge = bridge
             val upstream = bridge.underlyingNetwork()
                 ?: throw IllegalStateException("No active Wi-Fi or mobile-data internet network is available.")
-            builder.setUnderlyingNetworks(arrayOf(upstream))
             MonitorDiagnostics.record(this, "monitor_underlying_network=selected")
             vpnInterface = builder.establish()
                 ?: throw IllegalStateException("Android did not establish the monitoring VPN interface.")
+            // Set the service's underlying networks after establishment. This updates
+            // Android's live VPN NetworkAgent rather than relying only on builder state.
+            if (!setUnderlyingNetworks(arrayOf(upstream))) {
+                throw IllegalStateException("Android rejected the selected underlying network.")
+            }
+            MonitorDiagnostics.record(this, "monitor_underlying_network=applied")
 
             MonitorDiagnostics.record(this, "monitor_tun=established")
             duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
