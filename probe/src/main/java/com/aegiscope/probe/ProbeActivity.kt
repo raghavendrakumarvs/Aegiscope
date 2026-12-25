@@ -27,12 +27,9 @@ class ProbeActivity : Activity() {
                 dnsOk = !InetAddress.getByName(dnsHost).isAnyLocalAddress
             } catch (error: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
-                // Resolve explicitly, then open a TCP socket to the resolved address.
-                // This keeps the raw TCP-forwarding test separate from DNS resolution.
-                val resolved = InetAddress.getAllByName(dnsHost).firstOrNull()
-                    ?: throw IllegalStateException("DNS returned no address")
+                // Use a literal IP so this isolates TCP forwarding from the system-DNS test.
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress(resolved, 443), 8_000)
+                    socket.connect(InetSocketAddress("1.1.1.1", 443), 8_000)
                     tcpOk = socket.isConnected
                 }
             } catch (error: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
