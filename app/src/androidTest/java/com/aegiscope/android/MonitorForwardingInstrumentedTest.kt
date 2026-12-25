@@ -115,10 +115,14 @@ class MonitorForwardingInstrumentedTest {
 
             val connectivityPassed = result["dns"] == "1" &&
                 result["tcp"] == "1" && result["udp"] == "1"
+            val diagnosticText = diagnostics.readText()
+            val callbacksObserved = Regex("""dns_query=([1-9]\\d*)""").containsMatchIn(diagnosticText) &&
+                Regex("""tcp_flow=([1-9]\\d*)""").containsMatchIn(diagnosticText) &&
+                Regex("""udp_flow=([1-9]\\d*)""").containsMatchIn(diagnosticText)
             val diagnosticTail = diagnostics.readLines().takeLast(100).joinToString("\n")
             assertTrue(
                 "Selected-app forwarding failed in cycle $cycle. Probe=$result\nDiagnostics:\n$diagnosticTail",
-                connectivityPassed
+                connectivityPassed && callbacksObserved
             )
         }
     }
