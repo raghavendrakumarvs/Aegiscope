@@ -34,11 +34,19 @@ class AegiscopeFirestackBridge(
     private val activeFlows = ConcurrentHashMap<String, NetworkObservationEvent>()
     private val packageCache = ConcurrentHashMap<Int, List<String>>()
     private val forwardingErrorReported = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
 
-    override fun bind4(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
-    override fun bind6(who: String, addrPort: String, fid: Long) = bindToActiveNetwork(fid)
+    /** Disable all bridge-side work before Firestack cancellation begins. */
+    fun close() {
+        closed.set(true)
+        activeFlows.clear()
+    }
+
+    override fun bind4(who: String, addrPort: String, fid: Long) { if (!closed.get()) bindToActiveNetwork(fid) }
+    override fun bind6(who: String, addrPort: String, fid: Long) { if (!closed.get()) bindToActiveNetwork(fid) }
 
     override fun protect(who: String?, fd: Long) {
+        if (closed.get()) return
         try {
             val protected = vpnService.protect(fd.toInt())
             MonitorDiagnostics.record(vpnService, if (protected) "socket_protect=success" else "socket_protect=failed")
@@ -55,6 +63,7 @@ class AegiscopeFirestackBridge(
      * every monitored app. Select a connected non-VPN network instead.
      */
     fun underlyingNetwork(): Network? {
+        if (closed.get()) return null
         return connectivity.allNetworks
             .mapNotNull { network ->
                 connectivity.getNetworkCapabilities(network)?.let { capabilities ->
@@ -74,6 +83,7 @@ class AegiscopeFirestackBridge(
     }
 
     private fun bindToActiveNetwork(fd: Long) {
+        if (closed.get()) return
         // Protect first to prevent a routing loop. If explicit Network binding fails,
         // a successfully protected socket can still use Android's default underlay.
         val protected = try {
@@ -84,6 +94,7 @@ class AegiscopeFirestackBridge(
             MonitorDiagnostics.record(vpnService, "socket_protect=exception type=${error.javaClass.simpleName}")
             false
         }
+        if (closed.get()) return
         val network = underlyingNetwork()
         if (network == null) {
             MonitorDiagnostics.record(vpnService, "upstream_network=unavailable protected=$protected")
@@ -92,7 +103,9 @@ class AegiscopeFirestackBridge(
         }
         var descriptor: ParcelFileDescriptor? = null
         try {
+            if (closed.get()) return
             descriptor = ParcelFileDescriptor.fromFd(fd.toInt())
+            if (closed.get()) return
             network.bindSocket(descriptor.fileDescriptor)
             MonitorDiagnostics.record(vpnService, "upstream_socket_bind=success")
         } catch (error: Exception) {
@@ -108,10 +121,12 @@ class AegiscopeFirestackBridge(
     }
 
     private fun reportForwardingError(message: String) {
+        if (closed.get()) return
         if (forwardingErrorReported.compareAndSet(false, true)) onForwardingError(message)
     }
 
     override fun preflow(protocol: Int, uid: Int, cid: String, src: String?, dst: String?): PreMark {
+        if (closed.get()) return PreMark().apply { this.uid = "-1"; this.isUidSelf = false }
         val resolvedUid = if (uid >= 0) uid else resolveUid(protocol, src, dst) ?: -1
         return PreMark().apply {
             this.uid = resolvedUid.toString()
@@ -124,6 +139,7 @@ class AegiscopeFirestackBridge(
         realIps: String?, domains: String?, probableDomains: String?,
         blocklists: String?, isAlg: Boolean
     ): Mark {
+        if (closed.get()) return Mark().apply { pidcsv = Backend.Exit; this.cid = cid; this.uid = "-1" }
         val endpoint = parseEndpoint(dst)
         val uidValue = uid.takeIf { it >= 0 }
         val packages = if (uidValue != null) packagesForUid(uidValue) else selectedPackages.sorted()
@@ -184,7 +200,7 @@ class AegiscopeFirestackBridge(
     override fun flowing(mark: Mark?) {}
 
     override fun postflow(summary: FlowSummary?) {
-        if (summary == null) return
+        if (closed.get() || summary == null) return
         val start = activeFlows.remove(summary.id) ?: return
         if (summary.proto.equals("tcp", ignoreCase = true) && summary.rtt > 0) {
             NetworkEventStore.add(
@@ -202,6 +218,7 @@ class AegiscopeFirestackBridge(
     override fun onPrequery(origin: String, fid: String, uid: String, domain: String, qtyp: Long): DomainOpts? = null
 
     override fun onQuery(origin: String, fid: String, uid: String, domain: String, qtyp: Long): DNSOpts {
+        if (closed.get()) return DNSOpts().apply { this.uid = uid; this.tidcsv = Backend.System; this.noblock = true }
         val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
@@ -240,7 +257,7 @@ class AegiscopeFirestackBridge(
     ): DNSOpts = receivedOptions
 
     override fun onResponse(summary: DNSSummary?) {
-        if (summary == null) return
+        if (closed.get() || summary == null) return
         val uidValue = summary.uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[summary.fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
