@@ -77,22 +77,7 @@ jobs:
             adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
             adb -s "$ANDROID_SERIAL" shell appops set com.aegiscope.android ACTIVATE_VPN allow
             adb -s "$ANDROID_SERIAL" install -r probe/build/outputs/apk/debug/probe-debug.apk
-            if gradle --no-daemon :app:connectedDebugAndroidTest; then
-              TEST_STATUS=0
-            else
-              TEST_STATUS=$?
-              echo "Instrumentation failed; collecting VPN state before emulator shutdown."
-              adb -s "$ANDROID_SERIAL" shell dumpsys connectivity > "$RUNNER_TEMP/aegiscope-connectivity-after-failure.txt" || true
-              adb -s "$ANDROID_SERIAL" shell dumpsys vpn > "$RUNNER_TEMP/aegiscope-vpn-after-failure.txt" || true
-              adb -s "$ANDROID_SERIAL" shell dumpsys activity services com.aegiscope.android > "$RUNNER_TEMP/aegiscope-service-after-failure.txt" || true
-              adb -s "$ANDROID_SERIAL" logcat -d -t 3000 > "$RUNNER_TEMP/aegiscope-logcat-after-failure.txt" || true
-              adb -s "$ANDROID_SERIAL" shell am force-stop com.aegiscope.android || true
-              sleep 3
-              adb -s "$ANDROID_SERIAL" shell dumpsys connectivity > "$RUNNER_TEMP/aegiscope-connectivity-after-force-stop.txt" || true
-              adb -s "$ANDROID_SERIAL" shell dumpsys vpn > "$RUNNER_TEMP/aegiscope-vpn-after-force-stop.txt" || true
-              echo "Post-failure diagnostics captured."
-            fi
-            exit "$TEST_STATUS"
+            gradle --no-daemon :app:connectedDebugAndroidTest || { echo "Instrumentation failed; collecting VPN state before emulator shutdown."; adb -s "$ANDROID_SERIAL" shell dumpsys connectivity > "$RUNNER_TEMP/aegiscope-connectivity-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell dumpsys vpn > "$RUNNER_TEMP/aegiscope-vpn-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell dumpsys activity services com.aegiscope.android > "$RUNNER_TEMP/aegiscope-service-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" logcat -d -t 3000 > "$RUNNER_TEMP/aegiscope-logcat-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell am force-stop com.aegiscope.android || true; sleep 3; adb -s "$ANDROID_SERIAL" shell dumpsys connectivity > "$RUNNER_TEMP/aegiscope-connectivity-after-force-stop.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell dumpsys vpn > "$RUNNER_TEMP/aegiscope-vpn-after-force-stop.txt" 2>&1 || true; echo "Post-failure diagnostics captured."; exit 1; }
 
       - name: Upload emulator failure diagnostics
         if: always()
