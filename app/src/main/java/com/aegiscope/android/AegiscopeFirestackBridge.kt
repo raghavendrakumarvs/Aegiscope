@@ -239,11 +239,11 @@ class AegiscopeFirestackBridge(
 
     @Synchronized
     override fun inflow(protocol: Int, recvdUid: Int, cid: String, src: String?, dst: String?): Mark =
-        if (!callbacksActive) Mark().apply { pidcsv = Backend.Exit; this.cid = cid; this.uid = recvdUid.toString() }
+        if (!callbacksActive) Mark().apply { pidcsv = Backend.Ingress; this.cid = cid; this.uid = recvdUid.toString() }
         else {
             inflowCount.incrementAndGet()
             Mark().apply {
-                pidcsv = Backend.Exit
+                pidcsv = Backend.Ingress
                 this.cid = cid
                 this.uid = recvdUid.toString()
             }
