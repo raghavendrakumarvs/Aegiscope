@@ -61,7 +61,10 @@ class MonitorForwardingInstrumentedTest {
                 !state.getBoolean(OfflineVpnService.KEY_ACTIVE, true) &&
                     state.getString(OfflineVpnService.KEY_MODE, "MONITOR") == "OFF"
             })
-            val vpnReleased = waitFor(30_000) {
+            // Assert service cleanup independently from system NetworkAgent teardown.
+            // Android can retain the VPN NetworkAgent briefly after the owning service
+            // closes its TUN descriptor; allow a longer bounded grace period.
+            val vpnReleased = waitFor(45_000) {
                 val manager = context.getSystemService(ConnectivityManager::class.java)
                 manager.allNetworks.none { network ->
                     manager.getNetworkCapabilities(network)
