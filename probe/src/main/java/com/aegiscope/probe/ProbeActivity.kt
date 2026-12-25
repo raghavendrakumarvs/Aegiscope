@@ -31,7 +31,7 @@ class ProbeActivity : Activity() {
             try {
                 // DNS over TCP to the same active-underlay resolver isolates TCP forwarding
                 // without depending on public internet egress or Android's system resolver.
-                val dnsServer = underlyingDnsServer()
+                val dnsServer = InetAddress.getByName("10.111.222.3")
                 val query = dnsQuery(dnsHost)
                 Socket().use { socket ->
                     socket.connect(InetSocketAddress(dnsServer, 53), 8_000)
@@ -54,7 +54,7 @@ class ProbeActivity : Activity() {
                 val query = dnsQuery(dnsHost)
                 DatagramSocket().use { socket ->
                     socket.soTimeout = 5_000
-                    val dnsServer = underlyingDnsServer()
+                    val dnsServer = InetAddress.getByName("10.111.222.3")
                     socket.send(DatagramPacket(query, query.size, dnsServer, 53))
                     val response = ByteArray(1500)
                     val packet = DatagramPacket(response, response.size)
@@ -75,24 +75,6 @@ class ProbeActivity : Activity() {
         }, "Aegiscope-Probe").start()
     }
 
-    private fun underlyingDnsServer(): InetAddress {
-        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
-        val activeNetwork = connectivity.activeNetwork
-        val activeDns = activeNetwork?.let { network ->
-            if (connectivity.getNetworkCapabilities(network)
-                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) null
-            else connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
-        }
-        return activeDns ?: connectivity.allNetworks.asSequence()
-            .filter { network ->
-                connectivity.getNetworkCapabilities(network)
-                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true
-            }
-            .mapNotNull { network ->
-                connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
-            }
-            .firstOrNull() ?: throw IllegalStateException("No underlying DNS server")
-    }
 
     private fun dnsQuery(domain: String): ByteArray {
         val out = ArrayList<Byte>()
