@@ -50,6 +50,7 @@ class MonitorForwardingInstrumentedTest {
             val launch = context.packageManager.getLaunchIntentForPackage(probePackage)
             requireNotNull(launch) { "Probe app is not installed in the emulator." }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            launch.putExtra("dns_host", listOf("example.com", "example.org", "example.net")[cycle])
             context.startActivity(launch)
 
             val result = waitForProbe(context, 30_000)
