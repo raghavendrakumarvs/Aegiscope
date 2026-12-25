@@ -61,7 +61,7 @@ class ProbeActivity : Activity() {
         out += 0x41.toByte(); out += 0x27.toByte()
         out += 0x01.toByte(); out += 0x00.toByte()
         out += 0x00.toByte(); out += 0x01.toByte()
-        repeat(3) { out += 0.toByte() }
+        repeat(6) { out += 0.toByte() }
         domain.split('.').forEach { label ->
             val bytes = label.toByteArray(Charsets.US_ASCII)
             out += bytes.size.toByte()
