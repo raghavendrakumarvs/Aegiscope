@@ -3,6 +3,8 @@ package com.aegiscope.probe
 import android.app.Activity
 import android.os.Bundle
 import android.widget.TextView
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -27,32 +29,32 @@ class ProbeActivity : Activity() {
                 dnsOk = !InetAddress.getByName(dnsHost).isAnyLocalAddress
             } catch (error: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
-                // Use a literal IP so this isolates TCP forwarding from the system-DNS test.
+                // DNS over TCP to the same active-underlay resolver isolates TCP forwarding
+                // without depending on public internet egress or Android's system resolver.
+                val dnsServer = underlyingDnsServer()
+                val query = dnsQuery(dnsHost)
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress("1.1.1.1", 443), 8_000)
-                    tcpOk = socket.isConnected
+                    socket.connect(InetSocketAddress(dnsServer, 53), 8_000)
+                    socket.soTimeout = 5_000
+                    val output = DataOutputStream(socket.getOutputStream())
+                    output.writeShort(query.size)
+                    output.write(query)
+                    output.flush()
+                    val input = DataInputStream(socket.getInputStream())
+                    val response = ByteArray(input.readUnsignedShort())
+                    input.readFully(response)
+                    val responseId = ((response[0].toInt() and 0xff) shl 8) or (response[1].toInt() and 0xff)
+                    val flags = ((response[2].toInt() and 0xff) shl 8) or (response[3].toInt() and 0xff)
+                    val answers = ((response[6].toInt() and 0xff) shl 8) or (response[7].toInt() and 0xff)
+                    tcpOk = responseId == 0x4127 && (flags and 0x8000) != 0 &&
+                        (flags and 0x000f) == 0 && answers > 0
                 }
             } catch (error: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
                 val query = dnsQuery(dnsHost)
                 DatagramSocket().use { socket ->
                     socket.soTimeout = 5_000
-                    val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
-                    val activeNetwork = connectivity.activeNetwork
-                    val activeDns = activeNetwork?.let { network ->
-                        if (connectivity.getNetworkCapabilities(network)
-                                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) null
-                        else connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
-                    }
-                    val dnsServer = activeDns ?: connectivity.allNetworks.asSequence()
-                        .filter { network ->
-                            connectivity.getNetworkCapabilities(network)
-                                ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true
-                        }
-                        .mapNotNull { network ->
-                            connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
-                        }
-                        .firstOrNull() ?: throw IllegalStateException("No underlying DNS server")
+                    val dnsServer = underlyingDnsServer()
                     socket.send(DatagramPacket(query, query.size, dnsServer, 53))
                     val response = ByteArray(1500)
                     val packet = DatagramPacket(response, response.size)
@@ -71,6 +73,25 @@ class ProbeActivity : Activity() {
                 .commit()
             runOnUiThread { (findViewById<TextView>(android.R.id.content) as? TextView)?.text = "Probe complete" }
         }, "Aegiscope-Probe").start()
+    }
+
+    private fun underlyingDnsServer(): InetAddress {
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+        val activeNetwork = connectivity.activeNetwork
+        val activeDns = activeNetwork?.let { network ->
+            if (connectivity.getNetworkCapabilities(network)
+                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true) null
+            else connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
+        }
+        return activeDns ?: connectivity.allNetworks.asSequence()
+            .filter { network ->
+                connectivity.getNetworkCapabilities(network)
+                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true
+            }
+            .mapNotNull { network ->
+                connectivity.getLinkProperties(network)?.dnsServers?.firstOrNull()
+            }
+            .firstOrNull() ?: throw IllegalStateException("No underlying DNS server")
     }
 
     private fun dnsQuery(domain: String): ByteArray {
