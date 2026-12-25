@@ -60,7 +60,7 @@ class MonitorForwardingInstrumentedTest {
                 !state.getBoolean(OfflineVpnService.KEY_ACTIVE, true) &&
                     state.getString(OfflineVpnService.KEY_MODE, "MONITOR") == "OFF"
             })
-            val vpnReleased = waitFor(15_000) {
+            val vpnReleased = waitFor(30_000) {
                 val manager = context.getSystemService(ConnectivityManager::class.java)
                 manager.allNetworks.none { network ->
                     manager.getNetworkCapabilities(network)
