@@ -13,6 +13,7 @@ class ProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(TextView(this).apply { text = "Aegiscope network probe running…" })
+        val dnsHost = intent.getStringExtra("dns_host") ?: "example.com"
         val prefs = getSharedPreferences("probe", MODE_PRIVATE)
         prefs.edit().clear().putBoolean("done", false).commit()
         Thread({
@@ -21,18 +22,19 @@ class ProbeActivity : Activity() {
             var udpOk = false
             val errors = mutableListOf<String>()
             try {
-                dnsOk = !InetAddress.getByName("example.com").isAnyLocalAddress
-            } catch (_: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}" }
+                dnsOk = !InetAddress.getByName(dnsHost).isAnyLocalAddress
+            } catch (error: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}" }
             try {
                 val connection = URL("https://example.com/").openConnection() as HttpsURLConnection
                 connection.connectTimeout = 8_000
                 connection.readTimeout = 8_000
                 connection.requestMethod = "GET"
+                connection.setRequestProperty("Connection", "close")
                 tcpOk = connection.responseCode in 200..399
                 connection.disconnect()
-            } catch (_: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}" }
+            } catch (error: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}" }
             try {
-                val query = dnsQuery("example.com")
+                val query = dnsQuery(dnsHost)
                 DatagramSocket().use { socket ->
                     socket.soTimeout = 5_000
                     val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
@@ -53,7 +55,7 @@ class ProbeActivity : Activity() {
                         response[0] == query[0] && response[1] == query[1] &&
                         (response[2].toInt() and 0x80) != 0
                 }
-            } catch (_: Exception) { errors += "UDP failure: ${error.javaClass.simpleName}" }
+            } catch (error: Exception) { errors += "UDP failure: ${error.javaClass.simpleName}" }
             prefs.edit()
                 .putBoolean("dns", dnsOk)
                 .putBoolean("tcp", tcpOk)
