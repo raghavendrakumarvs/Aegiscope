@@ -22,7 +22,7 @@ class ProbeActivity : Activity() {
             val errors = mutableListOf<String>()
             try {
                 dnsOk = !InetAddress.getByName("example.com").isAnyLocalAddress
-            } catch (_: Exception) { errors += "DNS failure" }
+            } catch (_: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}" }
             try {
                 val connection = URL("https://example.com/").openConnection() as HttpsURLConnection
                 connection.connectTimeout = 8_000
@@ -30,7 +30,7 @@ class ProbeActivity : Activity() {
                 connection.requestMethod = "GET"
                 tcpOk = connection.responseCode in 200..399
                 connection.disconnect()
-            } catch (_: Exception) { errors += "TCP failure" }
+            } catch (_: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}" }
             try {
                 val query = dnsQuery("example.com")
                 DatagramSocket().use { socket ->
@@ -53,7 +53,7 @@ class ProbeActivity : Activity() {
                         response[0] == query[0] && response[1] == query[1] &&
                         (response[2].toInt() and 0x80) != 0
                 }
-            } catch (_: Exception) { errors += "UDP failure" }
+            } catch (_: Exception) { errors += "UDP failure: ${error.javaClass.simpleName}" }
             prefs.edit()
                 .putBoolean("dns", dnsOk)
                 .putBoolean("tcp", tcpOk)
