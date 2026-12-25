@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: aegiscope-emulator-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   emulator-tests:
