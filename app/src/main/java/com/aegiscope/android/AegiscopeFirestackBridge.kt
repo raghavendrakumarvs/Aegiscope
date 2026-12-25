@@ -39,6 +39,8 @@ class AegiscopeFirestackBridge(
     private val bind6Count = AtomicLong()
     private val protectCount = AtomicLong()
     private val flowCount = AtomicLong()
+    private val tcpFlowCount = AtomicLong()
+    private val udpFlowCount = AtomicLong()
     private val inflowCount = AtomicLong()
     private val dnsQueryCount = AtomicLong()
     private val dnsResponseCount = AtomicLong()
@@ -173,6 +175,10 @@ class AegiscopeFirestackBridge(
             this.uid = uid.toString()
         }
         flowCount.incrementAndGet()
+        when (protocol) {
+            6 -> tcpFlowCount.incrementAndGet()
+            17 -> udpFlowCount.incrementAndGet()
+        }
         val endpoint = parseEndpoint(dst)
         val uidValue = uid.takeIf { it >= 0 }
         val packages = if (uidValue != null) packagesForUid(uidValue) else selectedPackages.sorted()
