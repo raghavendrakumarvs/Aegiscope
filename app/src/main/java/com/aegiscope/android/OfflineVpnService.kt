@@ -418,7 +418,7 @@ class OfflineVpnService : VpnService() {
                             firestackTunnel = null
                             MonitorDiagnostics.record(
                                 this,
-                                "vpn_stop=firestack_tun_unlinked resultType=${unlinkResult?.javaClass?.name ?: "null"} result=$unlinkResult ${firestackTunState(tunnel)}"
+                                "vpn_stop=firestack_tun_unlinked resultType=${unlinkResult?.javaClass?.name ?: "null"} result_is_null=${unlinkResult == null} ${firestackTunState(tunnel)}"
                             )
                         }
                     } catch (error: Exception) {
