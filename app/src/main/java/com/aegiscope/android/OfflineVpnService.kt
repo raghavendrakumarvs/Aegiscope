@@ -413,7 +413,7 @@ class OfflineVpnService : VpnService() {
                         val unlinkError = (unlinkResult as? String)?.takeIf { it.isNotBlank() }
                         if (unlinkError != null) {
                             failure = "Firestack TUN unlink reported: $unlinkError"
-                            MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlink_failed result=$unlinkError")
+                            MonitorDiagnostics.record(this, "vpn_stop=firestack_tun_unlink_failed error_reported=true")
                         } else {
                             firestackTunnel = null
                             MonitorDiagnostics.record(
