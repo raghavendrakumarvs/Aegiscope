@@ -99,7 +99,7 @@ class AegiscopeFirestackBridge(
     fun underlyingDnsServers(): List<String> {
         val network = underlyingNetwork() ?: return emptyList()
         return connectivity.getLinkProperties(network)?.dnsServers.orEmpty()
-            .mapNotNull { it.hostAddress?.substringBefore('%') }
+            .mapNotNull { it.hostAddress }
             .filter { it.isNotBlank() }
             .distinct()
     }
