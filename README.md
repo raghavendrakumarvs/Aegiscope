@@ -5,9 +5,9 @@
 
 A local-first Android application intelligence, privacy assessment and network protection app.
 
-## Version 2.0 development baseline
+## Version 2.1.0 release candidate
 
-This branch is the 2.0 working line, based on the 1.1 feature set. It adds a proof-of-concept selected-app network monitoring mode using the Firestack userspace TUN engine. It is not yet a release candidate and has not passed physical-device validation.
+This branch is the 2.1.0 release candidate, based on the 1.1 feature set and the 2.0 network-monitoring implementation. It includes selected-app forwarding and explicit VPN lifecycle validation. It is not a stable release until the emulator instrumentation suite passes and physical-device connectivity, app attribution, VPN revocation and network-transition checks are completed.
 
 ### Application intelligence
 - Inventories installed applications using Android PackageManager.
@@ -26,7 +26,7 @@ This branch is the 2.0 working line, based on the 1.1 feature set. It adds a pro
 
 ### Network protection
 - **Firewall mode:** local drop-only VPN that blocks selected apps or all routed applications in emergency mode.
-- **Monitor mode (2.0 POC):** routes selected applications through Firestack and forwards their traffic while recording connection and visible DNS metadata.
+- **Monitor mode (2.1.0 RC):** routes selected applications through Firestack and forwards their traffic while recording connection and visible DNS metadata.
 - Only one Android VPN can be active per user/profile; firewall and monitor modes replace one another.
 - Upstream sockets are protected and bound to the active Android Network to avoid VPN routing loops.
 - A bounded in-memory event timeline is shown in the Network Protection screen.
@@ -83,7 +83,7 @@ APK output:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The GitHub Actions artifact is named `Aegiscope-2.0.6-debug` for this build.
+The GitHub Actions artifact is named `Aegiscope-2.1.0-rc1-debug` for this build.
 
 
 ### Stable CI debug signing
