@@ -31,7 +31,9 @@ class MonitorForwardingInstrumentedTest {
         approveVpnIfNeeded(context, device)
 
         val state = context.getSharedPreferences(OfflineVpnService.PREFS, Context.MODE_PRIVATE)
+        val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
         repeat(3) { cycle ->
+            val diagnosticStartLength = if (diagnostics.exists()) diagnostics.length() else 0L
             val start = Intent(context, OfflineVpnService::class.java).apply {
                 action = OfflineVpnService.ACTION_START_MONITOR
                 putStringArrayListExtra(
@@ -58,7 +60,6 @@ class MonitorForwardingInstrumentedTest {
                 !state.getBoolean(OfflineVpnService.KEY_ACTIVE, true) &&
                     state.getString(OfflineVpnService.KEY_MODE, "MONITOR") == "OFF"
             })
-            val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
             val vpnReleased = waitFor(15_000) {
                 val manager = context.getSystemService(ConnectivityManager::class.java)
                 manager.allNetworks.none { network ->
@@ -115,7 +116,7 @@ class MonitorForwardingInstrumentedTest {
 
             val connectivityPassed = result["dns"] == "1" &&
                 result["tcp"] == "1" && result["udp"] == "1"
-            val diagnosticText = diagnostics.readText()
+            val diagnosticText = diagnostics.readText().drop(diagnosticStartLength.toInt())
             val callbacksObserved = Regex("""dns_query=([1-9]\d*)""").containsMatchIn(diagnosticText) &&
                 Regex("""tcp_flow=([1-9]\d*)""").containsMatchIn(diagnosticText) &&
                 Regex("""udp_flow=([1-9]\d*)""").containsMatchIn(diagnosticText)
