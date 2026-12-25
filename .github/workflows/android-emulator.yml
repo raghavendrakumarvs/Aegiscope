@@ -70,25 +70,13 @@ jobs:
           profile: pixel_2
           disable-animations: true
           script: |
-            # Wait for the emulator's ADB transport and Android boot to be fully ready.
-            for attempt in $(seq 1 60); do
-              adb reconnect offline >/dev/null 2>&1 || true
-              adb_state="$(adb get-state 2>/dev/null || true)"
-              boot_state="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-              if [ "$adb_state" = "device" ] && [ "$boot_state" = "1" ]; then
-                echo "Android emulator is online and booted."
-                break
-              fi
-              sleep 2
-            done
-            if [ "$(adb get-state 2>/dev/null || true)" != "device" ] || [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" != "1" ]; then
-              echo "::error::Android emulator did not become ready for instrumentation tests."
-              adb devices -l || true
-              exit 1
-            fi
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell appops set com.aegiscope.android ACTIVATE_VPN allow
-            adb install -r probe/build/outputs/apk/debug/probe-debug.apk
+            # The emulator action has already waited for boot; do not restart the ADB server here.
+            adb -s "$ANDROID_SERIAL" wait-for-device
+            adb -s "$ANDROID_SERIAL" devices -l
+            test "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+            adb -s "$ANDROID_SERIAL" shell appops set com.aegiscope.android ACTIVATE_VPN allow
+            adb -s "$ANDROID_SERIAL" install -r probe/build/outputs/apk/debug/probe-debug.apk
             gradle --no-daemon :app:connectedDebugAndroidTest
 
       - name: Check whether process termination releases the VPN
