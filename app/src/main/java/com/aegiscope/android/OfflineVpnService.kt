@@ -266,8 +266,8 @@ class OfflineVpnService : VpnService() {
             val tunStat = read(stat, setOf("tun", "getTun"))
             val open = read(tunStat, setOf("open", "getOpen", "isOpen"))
             val up = read(tunStat, setOf("up", "getUp", "isUp"))
-            val epStats = read(tunStat, setOf("epStats", "getEpStats"))
-            "firestack_tun_open=$open firestack_tun_up=$up firestack_ep_stats=$epStats"
+            // Keep diagnostics privacy-safe: never serialize endpoint statistics.
+            "firestack_tun_open=$open firestack_tun_up=$up"
         } catch (error: Exception) {
             "firestack_stat_error=${error.javaClass.simpleName}"
         }
