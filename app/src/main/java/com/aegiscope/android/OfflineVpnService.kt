@@ -229,6 +229,12 @@ class OfflineVpnService : VpnService() {
             if (!tunnel.isConnected) {
                 throw IllegalStateException("Firestack did not establish the forwarding tunnel.")
             }
+            val systemDnsServers = bridge.underlyingDnsServers()
+            if (systemDnsServers.isEmpty()) {
+                throw IllegalStateException("The active network did not expose a usable system DNS server.")
+            }
+            Intra.setSystemDNS(tunnel, systemDnsServers.joinToString(","))
+            MonitorDiagnostics.record(this, "monitor_system_dns=configured server_count=${systemDnsServers.size}")
             // Firestack duplicates the descriptor during Connect3; close our duplicate.
             duplicatedTun.close()
             duplicatedTun = null
