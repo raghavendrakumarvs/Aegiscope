@@ -99,6 +99,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # Hosted Linux runners may lack KVM; current emulator builds require
+      # explicit opt-in before falling back to TCG software CPU emulation.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Download installable APK
         uses: actions/download-artifact@v7
@@ -114,6 +118,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: |
             set -euo pipefail
             adb wait-for-device
