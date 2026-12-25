@@ -322,6 +322,7 @@ class AegiscopeFirestackBridge(
     override fun onResponse(summary: DNSSummary?) {
         if (!callbacksActive || summary == null) return
         dnsResponseCount.incrementAndGet()
+        MonitorDiagnostics.record(vpnService, "dns_response rcode=${summary.rCode} status=${summary.status}")
         val uidValue = summary.uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[summary.fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
