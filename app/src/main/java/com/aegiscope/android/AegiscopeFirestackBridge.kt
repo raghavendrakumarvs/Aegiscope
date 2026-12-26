@@ -349,7 +349,7 @@ class AegiscopeFirestackBridge(
     override fun onResponse(summary: DNSSummary?) {
         if (!callbacksActive || summary == null) return
         dnsResponseCount.incrementAndGet()
-        if (summary.rCode != 0L || summary.status != 1L) {
+        if (summary.rCode != 0L || summary.status != 1) {
             // Never log query names or answers; record only failed resolver metadata.
             MonitorDiagnostics.record(
                 vpnService,
