@@ -263,12 +263,21 @@ class OfflineVpnService : VpnService() {
             if (!tunnel.isConnected) {
                 throw IllegalStateException("Firestack did not establish the forwarding tunnel.")
             }
-            val systemDnsServers = bridge.underlyingDnsServers()
-            if (systemDnsServers.isEmpty()) {
-                throw IllegalStateException("The active network did not expose a usable system DNS server.")
+            val privateDnsActive = bridge.isUnderlyingPrivateDnsActive()
+            bridge.setPrivateDnsActive(privateDnsActive)
+            if (privateDnsActive) {
+                // Remove any plaintext DNS53 System transport and let Firestack's
+                // Goos resolver use Android's OS resolver, which honors Private DNS.
+                Intra.setSystemDNS(tunnel, "")
+                MonitorDiagnostics.record(this, "monitor_private_dns=active resolver=android_os")
+            } else {
+                val systemDnsServers = bridge.underlyingDnsServers()
+                if (systemDnsServers.isEmpty()) {
+                    throw IllegalStateException("The active network did not expose a usable system DNS server.")
+                }
+                Intra.setSystemDNS(tunnel, systemDnsServers.joinToString(","))
+                MonitorDiagnostics.record(this, "monitor_system_dns=configured server_count=${systemDnsServers.size}")
             }
-            Intra.setSystemDNS(tunnel, systemDnsServers.joinToString(","))
-            MonitorDiagnostics.record(this, "monitor_system_dns=configured server_count=${systemDnsServers.size}")
             // Firestack duplicates the descriptor during Connect3; close our duplicate.
             duplicatedTun.close()
             duplicatedTun = null
@@ -355,6 +364,13 @@ class OfflineVpnService : VpnService() {
         try {
             if (!setUnderlyingNetworks(arrayOf(upstream))) {
                 MonitorDiagnostics.record(this, "monitor_underlying_network=update_rejected")
+                return
+            }
+            val privateDnsActive = bridge.isUnderlyingPrivateDnsActive()
+            bridge.setPrivateDnsActive(privateDnsActive)
+            if (privateDnsActive) {
+                Intra.setSystemDNS(tunnel, "")
+                MonitorDiagnostics.record(this, "monitor_network_refresh=applied private_dns=active resolver=android_os")
                 return
             }
             val dnsServers = bridge.underlyingDnsServers()
