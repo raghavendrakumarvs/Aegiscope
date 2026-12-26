@@ -10,6 +10,8 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 class ProbeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,6 +25,7 @@ class ProbeActivity : Activity() {
             var dnsOk = false
             var tcpOk = false
             var udpOk = false
+            var httpsOk = false
             val errors = mutableListOf<String>()
             try {
                 // Use Android's resolver API with an explicit bounded wait. This test
@@ -37,6 +40,32 @@ class ProbeActivity : Activity() {
                     tcpOk = socket.isConnected && !socket.isClosed
                 }
             } catch (error: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
+            try {
+                // Exercise a complete HTTPS request and response, not just a TCP
+                // three-way handshake. This is test-only traffic to a fixed public
+                // endpoint and carries no user or device information.
+                val connection = (URL("https://example.com/").openConnection() as HttpsURLConnection).apply {
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                }
+                try {
+                    val responseCode = connection.responseCode
+                    val responseStream = if (responseCode in 200..399) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+                    val receivedData = responseStream?.use { it.read() >= 0 } ?: false
+                    httpsOk = responseCode in 200..399 && receivedData
+                    if (!httpsOk) errors += "HTTPS transfer failed: HTTP $responseCode"
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (error: Exception) {
+                errors += "HTTPS failure: ${error.javaClass.simpleName}"
+            }
             try {
                 val query = dnsQuery(dnsHost)
                 DatagramSocket().use { socket ->
@@ -55,6 +84,7 @@ class ProbeActivity : Activity() {
                 .putBoolean("dns", dnsOk)
                 .putBoolean("tcp", tcpOk)
                 .putBoolean("udp", udpOk)
+                .putBoolean("https", httpsOk)
                 .putString("errors", errors.joinToString(","))
                 .putBoolean("done", true)
                 .commit()
