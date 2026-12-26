@@ -248,6 +248,11 @@ class OfflineVpnService : VpnService() {
             // Without DNSModeIP, those packets can bypass the DNS callback path.
             Settings.setTunMode(Settings.DNSModeIP, Settings.BlockModeNone, Settings.PtModeNone)
 
+            // Decide DNS policy before Firestack can receive the first query. When
+            // Android Private DNS is active, the bridge must select the OS resolver.
+            val privateDnsActive = bridge.isUnderlyingPrivateDnsActive()
+            bridge.setPrivateDnsActive(privateDnsActive)
+
             // Use Connect with explicit, valid tunnel parameters. A positive link MTU avoids
             // Connect's implicit/default link-MTU path; include ports on both fake DNS endpoints.
             val tunnel = Intra.connect(
@@ -263,8 +268,6 @@ class OfflineVpnService : VpnService() {
             if (!tunnel.isConnected) {
                 throw IllegalStateException("Firestack did not establish the forwarding tunnel.")
             }
-            val privateDnsActive = bridge.isUnderlyingPrivateDnsActive()
-            bridge.setPrivateDnsActive(privateDnsActive)
             if (privateDnsActive) {
                 // Remove any plaintext DNS53 System transport and let Firestack's
                 // Goos resolver use Android's OS resolver, which honors Private DNS.
