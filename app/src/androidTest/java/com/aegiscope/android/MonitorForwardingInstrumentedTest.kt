@@ -118,7 +118,7 @@ class MonitorForwardingInstrumentedTest {
                 .toList().takeLast(80).joinToString(" | ")
             assertTrue(
                 "Android VPN network remained after Stop in cycle $cycle. Baseline=$baselineResult; " +
-                    "PrivateDns=$privateDnsMode/$privateDnsSpecifier; Probe=$result; Networks=$vpnNetworks; "
+                    "PrivateDns=$privateDnsMode/$privateDnsSpecifier; Probe=$result; Networks=$vpnNetworks; " +
                     "Diagnostics=$releaseDiagnostics; Connectivity=$connectivityDump; " +
                     "Services=$serviceDump; VPN=$vpnDump; AppFDs=$appFds; Logcat=$logcat",
                 vpnReleased
