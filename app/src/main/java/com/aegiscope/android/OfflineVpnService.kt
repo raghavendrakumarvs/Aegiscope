@@ -64,19 +64,21 @@ class OfflineVpnService : VpnService() {
                 // down the lower-level netstack. Never block the service main thread.
                 Thread({
                     val stopped = stopFirewall()
-                    if (stopped) {
-                        MonitorDiagnostics.record(this, "service_stop_finalize=begin startId=$startId")
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        val stopAccepted = stopSelfResult(startId)
-                        MonitorDiagnostics.record(
-                            this,
-                            "service_stop_finalize=stopSelfResult_$stopAccepted startId=$startId"
-                        )
-                        if (!stopAccepted) {
-                            updateNotification("A newer VPN command arrived during Stop. Open Aegiscope and retry.")
+                    Handler(Looper.getMainLooper()).post {
+                        if (stopped) {
+                            MonitorDiagnostics.record(this, "service_stop_finalize=begin startId=$startId")
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            val stopAccepted = stopSelfResult(startId)
+                            MonitorDiagnostics.record(
+                                this,
+                                "service_stop_finalize=stopSelfResult_$stopAccepted startId=$startId"
+                            )
+                            if (!stopAccepted) {
+                                updateNotification("A newer VPN command arrived during Stop. Open Aegiscope and retry.")
+                            }
+                        } else {
+                            updateNotification("STOP INCOMPLETE — VPN resources are still being released. Open Aegiscope and retry.")
                         }
-                    } else {
-                        updateNotification("STOP INCOMPLETE — VPN resources are still being released. Open Aegiscope and retry.")
                     }
                 }, "Aegiscope-VpnStop").apply {
                     isDaemon = true
@@ -452,9 +454,14 @@ class OfflineVpnService : VpnService() {
             val descriptor = vpnInterface
             if (descriptor != null) {
                 try {
+                    val descriptorValidBeforeClose = descriptor.fileDescriptor.valid()
                     descriptor.close()
+                    val descriptorValidAfterClose = descriptor.fileDescriptor.valid()
                     vpnInterface = null
-                    MonitorDiagnostics.record(this, "vpn_stop=tun_descriptor_closed")
+                    MonitorDiagnostics.record(
+                        this,
+                        "vpn_stop=tun_descriptor_closed valid_before=$descriptorValidBeforeClose valid_after=$descriptorValidAfterClose"
+                    )
                 } catch (error: Exception) {
                     failure = listOfNotNull(
                         failure,
