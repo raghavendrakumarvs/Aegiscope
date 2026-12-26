@@ -144,7 +144,7 @@ class OfflineVpnService : VpnService() {
             running.set(true)
             startPacketDropLoop(vpnInterface!!)
             saveState(true, accepted, "", emergency, "FIREWALL")
-            updateNotification(if (emergency) "EMERGENCY MODE: blocking all application network traffic" else "Blocking network access for ${accepted.size} selected app(s)")
+            updateNotification(if (emergency) "EMERGENCY MODE: blocking network traffic for all other apps" else "Blocking network access for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
             if (stopFirewall()) {
                 saveState(false, emptySet(), error.message ?: "Unable to start the local firewall.")
