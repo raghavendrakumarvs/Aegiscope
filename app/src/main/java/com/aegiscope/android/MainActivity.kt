@@ -672,6 +672,10 @@ class MainActivity : AppCompatActivity() {
             else "Select applications and start passive monitoring. If an app loses connectivity, stop monitoring immediately.",
             13, MUTED
         ))
+        status.addView(label(
+            "Monitor currently forwards IPv4 only. IPv6 traffic is not forwarded; IPv6-only services and IPv6 IOC matches are unavailable until IPv6 forwarding is validated.",
+            12, AMBER
+        ))
         content.addView(status, params(8, 8))
         actionPair(
             content,
