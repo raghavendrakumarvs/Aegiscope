@@ -133,15 +133,16 @@ class MonitorForwardingInstrumentedTest {
             assertEquals("Callbacks continued writing diagnostics after Stop in cycle $cycle",
                 quietSize, diagnostics.length())
 
+            val httpsPassed = baselineResult["https"] != "1" || result["https"] == "1"
             val connectivityPassed = result["dns"] == "1" &&
-                result["tcp"] == "1" && result["udp"] == "1"
+                result["tcp"] == "1" && result["udp"] == "1" && httpsPassed
             val diagnosticText = diagnostics.readText().drop(diagnosticStartLength.toInt())
             val callbacksObserved = Regex("""dns_query=([1-9]\d*)""").containsMatchIn(diagnosticText) &&
                 Regex("""tcp_flow=([1-9]\d*)""").containsMatchIn(diagnosticText) &&
                 Regex("""udp_flow=([1-9]\d*)""").containsMatchIn(diagnosticText)
             val diagnosticTail = diagnostics.readLines().takeLast(100).joinToString("\n")
             assertTrue(
-                "Selected-app forwarding failed in cycle $cycle. Probe=$result; Baseline=$baselineResult\nDiagnostics:\n$diagnosticTail",
+                "Selected-app forwarding failed in cycle $cycle. Probe=$result; Baseline=$baselineResult; HTTPS must pass whenever baseline HTTPS passes.\nDiagnostics:\n$diagnosticTail",
                 connectivityPassed && callbacksObserved
             )
         }
@@ -178,6 +179,7 @@ class MonitorForwardingInstrumentedTest {
                     "dns" to it.getInt(it.getColumnIndexOrThrow("dns")).toString(),
                     "tcp" to it.getInt(it.getColumnIndexOrThrow("tcp")).toString(),
                     "udp" to it.getInt(it.getColumnIndexOrThrow("udp")).toString(),
+                    "https" to it.getInt(it.getColumnIndexOrThrow("https")).toString(),
                     "errors" to it.getString(it.getColumnIndexOrThrow("errors")).orEmpty()
                 )
             }
