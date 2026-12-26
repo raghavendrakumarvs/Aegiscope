@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.celzero.firestack.backend.Backend
 import com.celzero.firestack.backend.DNSOpts
@@ -45,6 +46,7 @@ class AegiscopeFirestackBridge(
     private val dnsQueryCount = AtomicLong()
     private val dnsResponseCount = AtomicLong()
     @Volatile private var callbacksActive = true
+    @Volatile private var privateDnsActive = false
 
     fun callbackSummary(): String =
         "bind4=${bind4Count.get()} bind6=${bind6Count.get()} protect=${protectCount.get()} " +
@@ -96,6 +98,16 @@ class AegiscopeFirestackBridge(
      * own outbound sockets to that network can feed them back into the TUN and stall
      * every monitored app. Select a connected non-VPN network instead.
      */
+    fun isUnderlyingPrivateDnsActive(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val network = underlyingNetwork() ?: return false
+        return connectivity.getLinkProperties(network)?.isPrivateDnsActive == true
+    }
+
+    fun setPrivateDnsActive(active: Boolean) {
+        privateDnsActive = active
+    }
+
     fun underlyingDnsServers(): List<String> {
         val network = underlyingNetwork() ?: return emptyList()
         return connectivity.getLinkProperties(network)?.dnsServers.orEmpty()
@@ -335,7 +347,10 @@ class AegiscopeFirestackBridge(
         // transport selected by the reference Firestack integration.
         return DNSOpts().apply {
             this.uid = uid
-            this.tidcsv = Backend.System
+            // Go's cgo resolver delegates to Android's OS resolver, preserving
+            // Private DNS when Android reports it active. Otherwise use the
+            // explicitly configured underlying-network DNS53 transport.
+            this.tidcsv = if (privateDnsActive) Backend.Goos else Backend.System
             this.noblock = true
         }
     }
