@@ -30,6 +30,17 @@ class MonitorForwardingInstrumentedTest {
         val device = UiDevice.getInstance(instrumentation)
         approveVpnIfNeeded(context, device)
 
+        // Record emulator baseline before Aegiscope takes ownership of the selected app's traffic.
+        // This distinguishes forwarding defects from outbound-network restrictions in the runner.
+        val privateDnsMode = device.executeShellCommand("settings get global private_dns_mode").trim()
+        val privateDnsSpecifier = device.executeShellCommand("settings get global private_dns_specifier").trim()
+        val baselineLaunch = requireNotNull(context.packageManager.getLaunchIntentForPackage(probePackage)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra("dns_host", "example.com")
+        }
+        context.startActivity(baselineLaunch)
+        val baselineResult = waitForProbe(context, 30_000)
+
         val state = context.getSharedPreferences(OfflineVpnService.PREFS, Context.MODE_PRIVATE)
         val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
         repeat(3) { cycle ->
@@ -106,7 +117,8 @@ class MonitorForwardingInstrumentedTest {
                 .filter { it.contains("aegiscope", true) || it.contains("tun", true) || it.contains("VPN", true) }
                 .toList().takeLast(80).joinToString(" | ")
             assertTrue(
-                "Android VPN network remained after Stop in cycle $cycle. Probe=$result; Networks=$vpnNetworks; " +
+                "Android VPN network remained after Stop in cycle $cycle. Baseline=$baselineResult; " +
+                    "PrivateDns=$privateDnsMode/$privateDnsSpecifier; Probe=$result; Networks=$vpnNetworks; "
                     "Diagnostics=$releaseDiagnostics; Connectivity=$connectivityDump; " +
                     "Services=$serviceDump; VPN=$vpnDump; AppFDs=$appFds; Logcat=$logcat",
                 vpnReleased
