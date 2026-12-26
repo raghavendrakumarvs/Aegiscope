@@ -585,8 +585,8 @@ class MainActivity : AppCompatActivity() {
 
         val emergency = card()
         emergency.addView(label("EMERGENCY MODE", 13, AMBER, true))
-        emergency.addView(label("Block network access for all applications", 15, WHITE, true))
-        emergency.addView(label("This can interrupt internet access across the device, including messaging, browsing and background services. Aegiscope itself remains available to stop protection.", 12, MUTED))
+        emergency.addView(label("Block network access for all other applications", 15, WHITE, true))
+        emergency.addView(label("This can interrupt internet access across the device, including messaging, browsing and background services. Aegiscope remains available to stop protection and update threat feeds.", 12, MUTED))
         secondary(emergency, "Activate emergency block-all") { confirmEmergencyMode() }
         content.addView(emergency, params(0, 14))
 
@@ -1406,7 +1406,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmEmergencyMode() {
         AlertDialog.Builder(this)
             .setTitle("Activate emergency block-all?")
-            .setMessage("This mode routes all applications (except Aegiscope, as required by Android VPN rules) into the local VPN tunnel and discards their network packets. Internet access across the device will stop. It also stops any active monitoring session. Keep Aegiscope open so you can stop the mode. Continue?")
+            .setMessage("This mode routes all other applications into the local VPN tunnel and discards their network packets. Aegiscope remains outside the block so you can stop protection and update threat feeds. Internet access for other apps will stop. It also stops any active monitoring session. Continue?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Block all apps") { _, _ ->
                 monitorModeRequested = false
