@@ -17,7 +17,8 @@ class ProbeActivity : Activity() {
         setContentView(TextView(this).apply { text = "Aegiscope network probe running…" })
         val dnsHost = intent.getStringExtra("dns_host") ?: "example.com"
         val prefs = getSharedPreferences("probe", MODE_PRIVATE)
-        prefs.edit().clear().putBoolean("done", false).commit()
+        val runId = intent.getStringExtra("run_id").orEmpty()
+        prefs.edit().clear().putString("run_id", runId).putBoolean("done", false).commit()
         Thread({
             var dnsOk = false
             var tcpOk = false
