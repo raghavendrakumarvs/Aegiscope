@@ -416,7 +416,7 @@ class AegiscopeFirestackBridge(
 
     private fun isVpnDnsEndpoint(endpoint: Pair<String, Int>?): Boolean {
         if (endpoint == null || endpoint.second != 53) return false
-        return endpoint.first == "10.111.222.3" || endpoint.first == "fd66:f83a:c650::3"
+        return endpoint.first == "10.111.222.3"
     }
 
     private fun resolveUid(protocol: Int, src: String?, dst: String?): Int? {
