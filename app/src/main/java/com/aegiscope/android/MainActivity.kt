@@ -64,15 +64,14 @@ class MainActivity : AppCompatActivity() {
             try {
                 val source = File(filesDir, MonitorDiagnostics.FILE_NAME)
                 val serviceState = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
-                val lastError = serviceState.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
-                    .replace("\n", " ").replace("\r", " ")
+                val lastErrorPresent = serviceState.getString(OfflineVpnService.KEY_ERROR, "").orEmpty().isNotBlank()
                 contentResolver.openOutputStream(uri)?.use { output ->
                     val header = buildString {
                         append("Aegiscope monitor diagnostics\n")
                         append("app_version=${BuildConfig.VERSION_NAME}\n")
                         append("monitor_active=${serviceState.getBoolean(OfflineVpnService.KEY_ACTIVE, false)}\n")
                         append("mode=${serviceState.getString(OfflineVpnService.KEY_MODE, "OFF")}\n")
-                        append("last_error=$lastError\n")
+                        append("last_error_present=$lastErrorPresent (details omitted for privacy)\n")
                         append("--- local lifecycle events ---\n")
                     }
                     output.write(header.toByteArray())
@@ -1098,7 +1097,7 @@ class MainActivity : AppCompatActivity() {
         settingCard("⬡", "Network protection", "Review selected applications and VPN behaviour") {
             tab = "Protect"; render()
         }
-        settingCard("≋", "Export monitor diagnostics", "Save local VPN forwarding and Stop lifecycle events for troubleshooting") {
+        settingCard("≋", "Export monitor diagnostics", "Save local VPN forwarding and Stop events. Review before sharing; domain names and destination addresses are omitted.") {
             monitorDiagnosticsExporter.launch("Aegiscope-monitor-diagnostics.txt")
         }
         content.addView(section("INFORMATION"))
