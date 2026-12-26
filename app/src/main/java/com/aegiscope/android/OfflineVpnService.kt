@@ -49,6 +49,7 @@ class OfflineVpnService : VpnService() {
     private var firestackTunnel: Tunnel? = null
     private var firestackBridge: AegiscopeFirestackBridge? = null
     private val running = AtomicBoolean(false)
+    private val monitorStopping = AtomicBoolean(true)
     private val networkRefreshHandler = Handler(Looper.getMainLooper())
     private val networkCallbackLock = Any()
     @Volatile private var monitorNetworkCallback: ConnectivityManager.NetworkCallback? = null
@@ -287,6 +288,7 @@ class OfflineVpnService : VpnService() {
 
             saveState(true, accepted, "", false, "MONITOR")
             MonitorDiagnostics.record(this, "monitor_tunnel=connected selected_count=${accepted.size}")
+            monitorStopping.set(false)
             registerMonitorNetworkCallback()
             updateNotification("Monitoring network metadata for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
@@ -356,7 +358,7 @@ class OfflineVpnService : VpnService() {
 
     private fun refreshMonitorUnderlyingNetwork() {
         val state = getSharedPreferences(PREFS, MODE_PRIVATE)
-        if (!state.getBoolean(KEY_ACTIVE, false) || state.getString(KEY_MODE, "OFF") != "MONITOR") return
+        if (monitorStopping.get() || !state.getBoolean(KEY_ACTIVE, false) || state.getString(KEY_MODE, "OFF") != "MONITOR") return
         val bridge = firestackBridge ?: return
         val tunnel = firestackTunnel ?: return
         val upstream = bridge.underlyingNetwork()
@@ -529,6 +531,7 @@ class OfflineVpnService : VpnService() {
 
     @Synchronized
     private fun stopFirewall(): Boolean {
+        monitorStopping.set(true)
         unregisterMonitorNetworkCallback()
         running.set(false)
         val state = getSharedPreferences(PREFS, MODE_PRIVATE)
