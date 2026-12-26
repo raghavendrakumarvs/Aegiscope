@@ -170,10 +170,10 @@ class OfflineVpnService : VpnService() {
                 .setMtu(1500)
                 .addAddress(IPV4_TUN_ADDRESS, 24)
                 .addRoute("0.0.0.0", 0)
-                .addAddress(IPV6_TUN_ADDRESS, 120)
-                .addRoute("::", 0)
+                // Monitor is IPv4-only until upstream IPv6 forwarding works. With no IPv6
+                // address, route or DNS server, Android blocks IPv6 for the selected apps
+                // (it does not bypass the VPN), so they fall back to IPv4.
                 .addDnsServer(IPV4_TUN_DNS)
-                .addDnsServer(IPV6_TUN_DNS)
 
             val accepted = linkedSetOf<String>()
             requestedPackages.distinct().filter { it != this.packageName }.forEach { packageName ->
