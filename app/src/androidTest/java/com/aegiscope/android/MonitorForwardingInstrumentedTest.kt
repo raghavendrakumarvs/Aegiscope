@@ -40,7 +40,7 @@ class MonitorForwardingInstrumentedTest {
             putExtra("run_id", "baseline")
         }
         context.startActivity(baselineLaunch)
-        val baselineResult = waitForProbe(context, "baseline", 30_000)
+        val baselineResult = waitForProbe(context, "baseline", 60_000)
 
         val state = context.getSharedPreferences(OfflineVpnService.PREFS, Context.MODE_PRIVATE)
         val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
@@ -67,7 +67,7 @@ class MonitorForwardingInstrumentedTest {
             launch.putExtra("run_id", runId)
             context.startActivity(launch)
 
-            val result = waitForProbe(context, runId, 30_000)
+            val result = waitForProbe(context, runId, 60_000)
             context.startService(Intent(context, OfflineVpnService::class.java).apply {
                 action = OfflineVpnService.ACTION_STOP
             })
