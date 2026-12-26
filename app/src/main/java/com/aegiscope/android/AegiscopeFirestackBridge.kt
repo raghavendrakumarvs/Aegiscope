@@ -83,7 +83,7 @@ class AegiscopeFirestackBridge(
         protectCount.incrementAndGet()
         try {
             val protected = vpnService.protect(fd.toInt())
-            MonitorDiagnostics.record(vpnService, if (protected) "socket_protect=success" else "socket_protect=failed")
+            if (!protected) MonitorDiagnostics.record(vpnService, "socket_protect=failed")
         } catch (error: Exception) {
             MonitorDiagnostics.record(vpnService, "socket_protect=exception type=${error.javaClass.simpleName}")
             // Binding to an explicit non-VPN Network below is still attempted. If that
@@ -115,7 +115,7 @@ class AegiscopeFirestackBridge(
         // can bind protected sockets to a non-default/stale network when cellular is active.
         val active = connectivity.activeNetwork
         if (active != null && isUsableUnderlying(active)) {
-            MonitorDiagnostics.record(vpnService, "underlying_network=active")
+            // Avoid per-socket diagnostic writes on the forwarding hot path.
             return active
         }
         return connectivity.allNetworks
@@ -136,7 +136,7 @@ class AegiscopeFirestackBridge(
         // a successfully protected socket can still use Android's default underlay.
         val protected = try {
             vpnService.protect(fd.toInt()).also {
-                MonitorDiagnostics.record(vpnService, if (it) "socket_protect=success" else "socket_protect=failed")
+                if (!it) MonitorDiagnostics.record(vpnService, "socket_protect=failed")
             }
         } catch (error: Exception) {
             MonitorDiagnostics.record(vpnService, "socket_protect=exception type=${error.javaClass.simpleName}")
@@ -269,15 +269,20 @@ class AegiscopeFirestackBridge(
     override fun postflow(summary: FlowSummary?) {
         if (!callbacksActive || summary == null) return
         val start = activeFlows.remove(summary.id) ?: return
-        // Keep flow outcomes useful for troubleshooting without recording destination
-        // addresses, hostnames, or Firestack's free-form message (which may contain them).
-        MonitorDiagnostics.record(
-            vpnService,
-            "flow_end proto=${summary.proto} port=${start.destinationPort} " +
-                "ipv6=${start.destinationIp?.contains(':') == true} " +
-                "tx=${summary.tx} rx=${summary.rx} rtt=${summary.rtt} " +
-                "duration_ms=${summary.duration} error_present=${summary.msg.orEmpty().isNotBlank()}"
-        )
+        // Successful flow summaries are intentionally not written to disk. Keep
+        // detailed local diagnostics focused on failed TCP establishment or an
+        // explicit Firestack error so normal traffic does not cause per-flow I/O.
+        if (summary.msg.orEmpty().isNotBlank() ||
+            (summary.proto.equals("tcp", ignoreCase = true) && summary.rtt <= 0)
+        ) {
+            MonitorDiagnostics.record(
+                vpnService,
+                "flow_end_failed proto=${summary.proto} port=${start.destinationPort} " +
+                    "ipv6=${start.destinationIp?.contains(':') == true} " +
+                    "tx=${summary.tx} rx=${summary.rx} rtt=${summary.rtt} " +
+                    "duration_ms=${summary.duration} error_present=${summary.msg.orEmpty().isNotBlank()}"
+            )
+        }
         if (summary.proto.equals("tcp", ignoreCase = true) && summary.rtt > 0) {
             NetworkEventStore.add(
                 start.copy(
@@ -302,7 +307,6 @@ class AegiscopeFirestackBridge(
             noblock = true
         }
         dnsQueryCount.incrementAndGet()
-        MonitorDiagnostics.record(vpnService, "dns_query uid=$uid qtype=$qtyp origin=$origin")
         val uidValue = uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
@@ -345,7 +349,14 @@ class AegiscopeFirestackBridge(
     override fun onResponse(summary: DNSSummary?) {
         if (!callbacksActive || summary == null) return
         dnsResponseCount.incrementAndGet()
-        MonitorDiagnostics.record(vpnService, "dns_response uid=${summary.uid} rcode=${summary.rCode} status=${summary.status} qtype=${summary.qType} answer_count=${csv(summary.rData).size}")
+        if (summary.rCode != 0L || summary.status != 1L) {
+            // Never log query names or answers; record only failed resolver metadata.
+            MonitorDiagnostics.record(
+                vpnService,
+                "dns_response_failed rcode=${summary.rCode} status=${summary.status} " +
+                    "qtype=${summary.qType} answer_count=${csv(summary.rData).size}"
+            )
+        }
         val uidValue = summary.uid.toIntOrNull()?.takeIf { it >= 0 }
         val relatedFlow = activeFlows[summary.fid]
         val effectiveUid = uidValue ?: relatedFlow?.uid
