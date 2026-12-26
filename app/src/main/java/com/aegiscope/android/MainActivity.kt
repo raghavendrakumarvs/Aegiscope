@@ -683,6 +683,76 @@ class MainActivity : AppCompatActivity() {
             { stopFirewall() }
         )
 
+        // Keep app selection immediately below the monitor controls so users never
+        // need to scroll past a growing event history to change the monitored set.
+        content.addView(row(
+            label("MANAGE MONITORED APPS", 12, TEAL, true),
+            actionText(if (monitorInventoryExpanded) "Hide list  ▴" else "Show list  ▾") {
+                monitorInventoryExpanded = !monitorInventoryExpanded
+                render()
+            }
+        ), params(12, 5))
+        if (monitorInventoryExpanded) {
+            content.addView(label(
+                "Choose apps here. Changes are applied to the VPN when you tap Apply selection or Start monitoring.",
+                11, MUTED
+            ))
+            content.addView(row(
+                label("SELECT APPS TO MONITOR", 11, TEAL, true),
+                label(monitored.size.toString() + " selected", 11, MUTED, true)
+            ), params(7, 0))
+            val monitorSearch = EditText(this).apply {
+                hint = "Find an app to monitor"
+                setSingleLine(true)
+                textSize = 13f
+                setTextColor(WHITE)
+                setHintTextColor(MUTED)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = rounded(CARD, 14)
+                setText(monitorQuery)
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        monitorQuery = s?.toString().orEmpty()
+                        refreshMonitoringRows()
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+            }
+            content.addView(monitorSearch, params(7, 7))
+            val monitorFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf("All apps", "AI apps", "Selected").forEach { filterName ->
+                val chip = actionText(filterName) {
+                    monitorFilter = filterName
+                    render()
+                }
+                chip.textSize = 11f
+                chip.background = rounded(if (monitorFilter == filterName) TEAL_DARK else CARD, 18)
+                monitorFilters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply {
+                    marginEnd = dp(5)
+                })
+            }
+            content.addView(monitorFilters)
+            val monitorBulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            monitorBulk.addView(actionText("Select visible") {
+                monitored.addAll(visibleMonitoringApps().map { it.packageName })
+                prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+                render()
+            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+            monitorBulk.addView(actionText("Clear visible") {
+                monitored.removeAll(visibleMonitoringApps().map { it.packageName }.toSet())
+                prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
+                render()
+            }, LinearLayout.LayoutParams(0, dp(38), 1f))
+            content.addView(monitorBulk, params(7, 2))
+            val monitorList = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                tag = "monitor_rows"
+            }
+            content.addView(monitorList, params(8, 0))
+            fillMonitoringRows(monitorList)
+        }
+
         content.addView(section("SESSION OVERVIEW"))
         val overview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         metric(overview, "Selected apps", selectedApps.size)
@@ -887,74 +957,6 @@ class MainActivity : AppCompatActivity() {
             "Monitoring records destination IP/port and DNS names visible to the VPN engine. DNS over HTTPS, DNS over TLS and DNS over QUIC can hide query names; encrypted payloads are not decrypted. No TLS interception is performed.",
             AMBER
         ), params(0, 8))
-
-        content.addView(row(
-            label("MANAGE MONITORED APPS", 12, TEAL, true),
-            actionText(if (monitorInventoryExpanded) "Hide list  ▴" else "Show list  ▾") {
-                monitorInventoryExpanded = !monitorInventoryExpanded
-                render()
-            }
-        ), params(12, 5))
-        if (monitorInventoryExpanded) {
-            content.addView(label(
-                "Choose apps here. Changes are applied to the VPN when you tap Apply selection or Start monitoring.",
-                11, MUTED
-            ))
-            content.addView(row(
-                label("SELECT APPS TO MONITOR", 11, TEAL, true),
-                label(monitored.size.toString() + " selected", 11, MUTED, true)
-            ), params(7, 0))
-            val monitorSearch = EditText(this).apply {
-                hint = "Find an app to monitor"
-                setSingleLine(true)
-                textSize = 13f
-                setTextColor(WHITE)
-                setHintTextColor(MUTED)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-                background = rounded(CARD, 14)
-                setText(monitorQuery)
-                addTextChangedListener(object : android.text.TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        monitorQuery = s?.toString().orEmpty()
-                        refreshMonitoringRows()
-                    }
-                    override fun afterTextChanged(s: android.text.Editable?) {}
-                })
-            }
-            content.addView(monitorSearch, params(7, 7))
-            val monitorFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            listOf("All apps", "AI apps", "Selected").forEach { filterName ->
-                val chip = actionText(filterName) {
-                    monitorFilter = filterName
-                    render()
-                }
-                chip.textSize = 11f
-                chip.background = rounded(if (monitorFilter == filterName) TEAL_DARK else CARD, 18)
-                monitorFilters.addView(chip, LinearLayout.LayoutParams(0, dp(37), 1f).apply {
-                    marginEnd = dp(5)
-                })
-            }
-            content.addView(monitorFilters)
-            val monitorBulk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            monitorBulk.addView(actionText("Select visible") {
-                monitored.addAll(visibleMonitoringApps().map { it.packageName })
-                prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
-                render()
-            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
-            monitorBulk.addView(actionText("Clear visible") {
-                monitored.removeAll(visibleMonitoringApps().map { it.packageName }.toSet())
-                prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
-                render()
-            }, LinearLayout.LayoutParams(0, dp(38), 1f))
-            content.addView(monitorBulk, params(7, 2))
-            val monitorList = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                tag = "monitor_rows"
-            }
-            content.addView(monitorList, params(8, 0))
-            fillMonitoringRows(monitorList)
-        }
 
         val error = prefsNow.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
         if (error.isNotBlank()) content.addView(info("Network monitor message", error, AMBER), params(8, 0))
