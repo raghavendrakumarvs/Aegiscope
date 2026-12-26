@@ -40,8 +40,6 @@ class OfflineVpnService : VpnService() {
         private const val FIRESTACK_STOP_TIMEOUT_MS = 10_000L
         private const val IPV4_TUN_ADDRESS = "10.111.222.1"
         private const val IPV4_TUN_DNS = "10.111.222.3"
-        private const val IPV6_TUN_ADDRESS = "fd66:f83a:c650::1"
-        private const val IPV6_TUN_DNS = "fd66:f83a:c650::3"
     }
 
     private var vpnInterface: ParcelFileDescriptor? = null
@@ -260,8 +258,8 @@ class OfflineVpnService : VpnService() {
                 duplicatedTun!!.fd.toLong(),
                 1500L,  // link MTU
                 1500L,  // TUN MTU
-                "$IPV4_TUN_ADDRESS/24,$IPV6_TUN_ADDRESS/120",
-                "$IPV4_TUN_DNS:53,[$IPV6_TUN_DNS]:53",
+                "$IPV4_TUN_ADDRESS/24",
+                "$IPV4_TUN_DNS:53",
                 null,   // use Firestack's built-in default DNS resolver configuration
                 bridge
             )
