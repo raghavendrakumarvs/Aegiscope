@@ -368,8 +368,9 @@ class OfflineVpnService : VpnService() {
         }
         try {
             if (!setUnderlyingNetworks(arrayOf(upstream))) {
+                // Keep attempting DNS refresh: protected sockets are also bound to
+                // the current underlay by the bridge for each new connection.
                 MonitorDiagnostics.record(this, "monitor_underlying_network=update_rejected")
-                return
             }
             val privateDnsActive = bridge.isUnderlyingPrivateDnsActive()
             bridge.setPrivateDnsActive(privateDnsActive)
