@@ -29,25 +29,11 @@ class ProbeActivity : Activity() {
                 dnsOk = !InetAddress.getByName(dnsHost).isAnyLocalAddress
             } catch (error: Exception) { errors += "DNS failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
-                // DNS over TCP to the same active-underlay resolver isolates TCP forwarding
-                // without depending on public internet egress or Android's system resolver.
-                val dnsServer = InetAddress.getByName("10.111.222.3")
-                val query = dnsQuery(dnsHost)
+                // Verify independent external TCP egress without DNS. A literal IP keeps
+                // this transport check separate from the system-DNS and tunnel-DNS tests.
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress(dnsServer, 53), 8_000)
-                    socket.soTimeout = 5_000
-                    val output = DataOutputStream(socket.getOutputStream())
-                    output.writeShort(query.size)
-                    output.write(query)
-                    output.flush()
-                    val input = DataInputStream(socket.getInputStream())
-                    val response = ByteArray(input.readUnsignedShort())
-                    input.readFully(response)
-                    val responseId = ((response[0].toInt() and 0xff) shl 8) or (response[1].toInt() and 0xff)
-                    val flags = ((response[2].toInt() and 0xff) shl 8) or (response[3].toInt() and 0xff)
-                    val answers = ((response[6].toInt() and 0xff) shl 8) or (response[7].toInt() and 0xff)
-                    tcpOk = responseId == 0x4127 && (flags and 0x8000) != 0 &&
-                        (flags and 0x000f) == 0 && answers > 0
+                    socket.connect(InetSocketAddress("1.1.1.1", 443), 8_000)
+                    tcpOk = socket.isConnected && !socket.isClosed
                 }
             } catch (error: Exception) { errors += "TCP failure: ${error.javaClass.simpleName}:${error.message.orEmpty().take(120)}" }
             try {
