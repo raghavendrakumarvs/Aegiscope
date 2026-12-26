@@ -238,8 +238,13 @@ class AegiscopeFirestackBridge(
         knownDomains.forEach { matchDomain(it, event) }
         (realAddresses + listOfNotNull(destinationIp)).distinct().forEach { matchIp(it, event) }
 
+        // Firestack only invokes its DNS resolver for flows marked Base when the
+        // destination is the configured fake DNS endpoint. Marking every flow Exit
+        // bypassed DNS interception and attempted to connect to 10.111.222.3:53.
+        // Keep ordinary application traffic on the direct local Exit path.
+        val route = if (isVpnDnsEndpoint(endpoint)) Backend.Base else Backend.Exit
         return Mark().apply {
-            pidcsv = Backend.Exit
+            pidcsv = route
             this.cid = cid
             this.uid = uidValue?.toString() ?: "-1"
         }
@@ -377,6 +382,11 @@ class AegiscopeFirestackBridge(
     override fun onDNSAdded(id: String?) {}
     override fun onDNSRemoved(id: String?) {}
     override fun onDNSStopped() {}
+
+    private fun isVpnDnsEndpoint(endpoint: Pair<String, Int>?): Boolean {
+        if (endpoint == null || endpoint.second != 53) return false
+        return endpoint.first == "10.111.222.3" || endpoint.first == "fd66:f83a:c650::3"
+    }
 
     private fun resolveUid(protocol: Int, src: String?, dst: String?): Int? {
         val local = parseEndpoint(src) ?: return null
