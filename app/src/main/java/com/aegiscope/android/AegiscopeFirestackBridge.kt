@@ -152,7 +152,7 @@ class AegiscopeFirestackBridge(
         try {
             descriptor = ParcelFileDescriptor.fromFd(fd.toInt())
             network.bindSocket(descriptor.fileDescriptor)
-            MonitorDiagnostics.record(vpnService, "upstream_socket_bind=success")
+            // Successful binds are counted and summarized at shutdown; do not write per socket.
         } catch (error: Exception) {
             MonitorDiagnostics.record(vpnService, "upstream_socket_bind=failed type=${error.javaClass.simpleName} protected=$protected")
             if (!protected) {
