@@ -9,27 +9,34 @@ package com.aegiscope.android
  */
 internal object AiAppClassifier {
     private val knownPackages = mapOf(
-        "com.openai.chatgpt" to "Exact package identifier matches the maintained ChatGPT catalogue.",
+        "com.openai.chatgpt" to "Exact package identifier matches the maintained ChatGPT catalogue entry.",
         "ai.sarvam.indus" to "Exact package identifier matches the Indus by Sarvam catalogue entry.",
-        "com.anthropic.claude" to "Exact package identifier matches the Claude catalogue.",
-        "com.google.android.apps.bard" to "Exact package identifier matches the Gemini catalogue.",
-        "com.microsoft.copilot" to "Exact package identifier matches the Microsoft Copilot catalogue.",
-        "com.perplexity.ai" to "Exact package identifier matches the Perplexity catalogue.",
-        "com.poe.android" to "Exact package identifier matches the Poe catalogue.",
-        "com.deepseek.chat" to "Exact package identifier matches the DeepSeek catalogue.",
-        "ai.x.grok" to "Exact package identifier matches the Grok catalogue."
+        "com.anthropic.claude" to "Exact package identifier matches the Claude catalogue entry.",
+        "com.google.android.apps.bard" to "Exact package identifier matches the Gemini catalogue entry.",
+        "com.microsoft.copilot" to "Exact package identifier matches the Microsoft Copilot catalogue entry.",
+        "com.perplexity.ai" to "Exact package identifier matches the Perplexity catalogue entry.",
+        "com.poe.android" to "Exact package identifier matches the Poe catalogue entry.",
+        "com.deepseek.chat" to "Exact package identifier matches the DeepSeek catalogue entry.",
+        "ai.x.grok" to "Exact package identifier matches the Grok catalogue entry."
     )
 
-    // Avoid generic tokens such as "AI", "assistant", "smart", "camera" or
-    // "voice", which would create too many false positives.
+    // Ambiguous common product words are deliberately excluded from this set.
+    // They require a corroborating package namespace below.
     private val probableBrandTokens = setOf(
-        "openai", "chatgpt", "anthropic", "claude", "gemini", "bard",
+        "openai", "chatgpt", "anthropic", "claude",
         "copilot", "perplexity", "deepseek", "grok", "mistral",
-        "midjourney", "characterai", "poe", "sarvam", "indus",
+        "midjourney", "characterai", "poe", "sarvam",
         "krutrim", "llama", "qwen", "kimi", "zhipu", "minimax",
         "youai", "phind", "janitorai", "replika", "huggingchat",
-        "huggingface", "blackbox", "writesonic", "jasper", "rytr",
-        "notionai", "metaai", "lechat"
+        "huggingface", "writesonic", "notionai", "metaai", "lechat"
+    )
+
+    private val ambiguousBrandPrefixes = mapOf(
+        "gemini" to listOf("com.google.android.apps.bard", "com.google.android.apps.gemini", "com.google.ai"),
+        "bard" to listOf("com.google.android.apps.bard"),
+        "indus" to listOf("ai.sarvam"),
+        "jasper" to listOf("com.jasper", "ai.jasper"),
+        "blackbox" to listOf("com.blackbox", "ai.blackbox")
     )
 
     // Manifest indicators suggest a possible ML capability; they do not prove
@@ -53,17 +60,31 @@ internal object AiAppClassifier {
         componentNames: List<String> = emptyList(),
         metadataKeys: List<String> = emptyList()
     ): Assessment {
-        knownPackages[packageName.lowercase()]?.let {
+        val normalizedPackage = packageName.lowercase()
+        knownPackages[normalizedPackage]?.let {
             return Assessment(AiStatus.IDENTIFIED, listOf(it))
         }
 
         val packageTokens = tokenize(packageName)
         val labelTokens = tokenize(appLabel)
-        val match = probableBrandTokens.firstOrNull { it in packageTokens || it in labelTokens }
-        if (match != null) {
+        val probableMatch = probableBrandTokens.firstOrNull {
+            it in packageTokens || it in labelTokens
+        }
+        if (probableMatch != null) {
             return Assessment(
                 AiStatus.PROBABLE,
-                listOf("App name or package contains the AI product/brand indicator '$match'. This is a heuristic, not publisher verification.")
+                listOf("Distinctive AI product/brand indicator '$probableMatch' found in the app name or package. This is a heuristic, not publisher verification.")
+            )
+        }
+
+        val ambiguousMatch = ambiguousBrandPrefixes.entries.firstOrNull { (brand, prefixes) ->
+            (brand in packageTokens || brand in labelTokens) &&
+                prefixes.any { normalizedPackage.startsWith(it) }
+        }
+        if (ambiguousMatch != null) {
+            return Assessment(
+                AiStatus.PROBABLE,
+                listOf("Ambiguous name '${ambiguousMatch.key}' is corroborated by a recognised publisher/package namespace. This remains a heuristic, not publisher verification.")
             )
         }
 
@@ -78,10 +99,19 @@ internal object AiAppClassifier {
 
         return Assessment(
             AiStatus.UNKNOWN,
-            listOf("No catalogue, product-name, or recognised manifest-component indicator was found. Private code and embedded functionality are not inspected.")
+            listOf("No catalogue, distinctive product-name, corroborated ambiguous-name, or recognised manifest-component indicator was found. Private code and embedded functionality are not inspected.")
         )
     }
 
-    private fun tokenize(value: String): Set<String> =
-        Regex("[a-z0-9]+").findAll(value.lowercase()).map { it.value }.toSet()
+    /**
+     * Keep individual words and join adjacent words so names such as "Meta AI",
+     * "Le Chat", and "Character.AI" can match their maintained brand token.
+     */
+    private fun tokenize(value: String): Set<String> {
+        val words = Regex("[a-z0-9]+").findAll(value.lowercase()).map { it.value }.toList()
+        return buildSet {
+            addAll(words)
+            words.zipWithNext().forEach { (left, right) -> add(left + right) }
+        }
+    }
 }
