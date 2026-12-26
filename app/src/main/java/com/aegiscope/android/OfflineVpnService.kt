@@ -253,7 +253,7 @@ class OfflineVpnService : VpnService() {
             bridge.setPrivateDnsActive(privateDnsActive)
 
             // Use Connect with explicit, valid tunnel parameters. A positive link MTU avoids
-            // Connect's implicit/default link-MTU path; include ports on both fake DNS endpoints.
+            // Connect's implicit/default link-MTU path; configure the IPv4 fake DNS endpoint.
             val tunnel = Intra.connect(
                 duplicatedTun!!.fd.toLong(),
                 1500L,  // link MTU
