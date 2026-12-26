@@ -38,4 +38,20 @@ class AiAppClassifierTest {
     @Test fun unknownPackageWithoutSignalsRemainsUnknown() {
         assertEquals(AiStatus.UNKNOWN, AiAppClassifier.classify("com.example.app", "Example App").status)
     }
+
+    @Test fun adjacentWordsMatchDistinctiveAiProductNames() {
+        assertEquals(AiStatus.PROBABLE, AiAppClassifier.classify("com.example.meta", "Meta AI").status)
+        assertEquals(AiStatus.PROBABLE, AiAppClassifier.classify("com.example.chat", "Le Chat").status)
+        assertEquals(AiStatus.PROBABLE, AiAppClassifier.classify("com.example.character", "Character.AI").status)
+    }
+
+    @Test fun ambiguousBrandNamesRequireRecognisedPackageNamespace() {
+        assertEquals(AiStatus.UNKNOWN, AiAppClassifier.classify("com.example.gemini.notes", "Gemini").status)
+        assertEquals(AiStatus.UNKNOWN, AiAppClassifier.classify("com.example.jasper.notes", "Jasper").status)
+        assertEquals(AiStatus.UNKNOWN, AiAppClassifier.classify("com.example.blackbox.notes", "Blackbox").status)
+        assertEquals(AiStatus.PROBABLE, AiAppClassifier.classify("com.google.android.apps.gemini", "Gemini").status)
+        assertEquals(AiStatus.PROBABLE, AiAppClassifier.classify("ai.jasper.mobile", "Jasper").status)
+        assertEquals(AiStatus.PROBABLE, AiAppClassifier.classify("ai.blackbox.app", "Blackbox").status)
+    }
+
 }
