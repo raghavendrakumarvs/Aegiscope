@@ -269,6 +269,15 @@ class AegiscopeFirestackBridge(
     override fun postflow(summary: FlowSummary?) {
         if (!callbacksActive || summary == null) return
         val start = activeFlows.remove(summary.id) ?: return
+        // Keep flow outcomes useful for troubleshooting without recording destination
+        // addresses, hostnames, or Firestack's free-form message (which may contain them).
+        MonitorDiagnostics.record(
+            vpnService,
+            "flow_end proto=${summary.proto} port=${start.destinationPort} " +
+                "ipv6=${start.destinationIp?.contains(':') == true} " +
+                "tx=${summary.tx} rx=${summary.rx} rtt=${summary.rtt} " +
+                "duration_ms=${summary.duration} error_present=${summary.msg.orEmpty().isNotBlank()}"
+        )
         if (summary.proto.equals("tcp", ignoreCase = true) && summary.rtt > 0) {
             NetworkEventStore.add(
                 start.copy(
