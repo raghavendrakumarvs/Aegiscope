@@ -13,13 +13,14 @@ class ProbeResultsProvider : ContentProvider() {
         selectionArgs: Array<out String>?, sortOrder: String?
     ): Cursor {
         val prefs = requireNotNull(context).getSharedPreferences("probe", 0)
-        return MatrixCursor(arrayOf("done", "dns", "tcp", "udp", "errors")).apply {
+        return MatrixCursor(arrayOf("done", "dns", "tcp", "udp", "errors", "run_id")).apply {
             addRow(arrayOf(
                 if (prefs.getBoolean("done", false)) 1 else 0,
                 if (prefs.getBoolean("dns", false)) 1 else 0,
                 if (prefs.getBoolean("tcp", false)) 1 else 0,
                 if (prefs.getBoolean("udp", false)) 1 else 0,
-                prefs.getString("errors", "") ?: ""
+                prefs.getString("errors", "") ?: "",
+                prefs.getString("run_id", "") ?: ""
             ))
         }
     }
