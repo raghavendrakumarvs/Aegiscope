@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import com.celzero.firestack.intra.Intra
 import com.celzero.firestack.intra.Tunnel
+import com.celzero.firestack.settings.Settings
 import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -231,7 +232,21 @@ class OfflineVpnService : VpnService() {
 
             MonitorDiagnostics.record(this, "monitor_tun=established")
             duplicatedTun = ParcelFileDescriptor.dup(vpnInterface!!.fileDescriptor)
-            val tunnel = Intra.connect3(duplicatedTun!!.fd.toLong(), 1500L, bridge)
+            // Route DNS requests sent to the VPN's fake resolver addresses into Firestack.
+            // Without DNSModeIP, those packets can bypass the DNS callback path.
+            Settings.setTunMode(Settings.DNSModeIP, Settings.BlockModeNone, Settings.PtModeNone)
+
+            // Use Connect with explicit, valid tunnel parameters. A positive link MTU avoids
+            // Connect's implicit/default link-MTU path; include ports on both fake DNS endpoints.
+            val tunnel = Intra.connect(
+                duplicatedTun!!.fd.toLong(),
+                1500L,  // link MTU
+                1500L,  // TUN MTU
+                "$IPV4_TUN_ADDRESS/24,$IPV6_TUN_ADDRESS/120",
+                "$IPV4_TUN_DNS:53,[$IPV6_TUN_DNS]:53",
+                null,   // use Firestack's built-in default DNS resolver configuration
+                bridge
+            )
             firestackTunnel = tunnel
             if (!tunnel.isConnected) {
                 throw IllegalStateException("Firestack did not establish the forwarding tunnel.")
