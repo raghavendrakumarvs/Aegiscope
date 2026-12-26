@@ -27,9 +27,11 @@ data class IndicatorMatch(
  * separate; matching never performs network lookups or sends telemetry.
  */
 class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
-    private val domains = HashMap<String, ThreatIndicator>()
-    private val certPolskaDomains = HashMap<String, ThreatIndicator>()
-    private val ips = HashMap<String, ThreatIndicator>()
+    // Keep every feed's copy of a value. One expired source must not hide
+    // another still-valid source for the same normalized indicator.
+    private val domains = HashMap<String, MutableList<ThreatIndicator>>()
+    private val certPolskaDomains = HashMap<String, MutableList<ThreatIndicator>>()
+    private val ips = HashMap<String, MutableList<ThreatIndicator>>()
     private val ipv4Ranges = ArrayList<Pair<ByteArray, Pair<Int, ThreatIndicator>>>()
     private val ipv6Ranges = ArrayList<Pair<ByteArray, Pair<Int, ThreatIndicator>>>()
 
@@ -38,8 +40,10 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
             val normalized = normalize(indicator.type, indicator.value) ?: return@forEach
             when (indicator.type) {
                 IndicatorType.DOMAIN -> {
-                    domains[normalized] = indicator
-                    if (indicator.category == "cert-pl-warning-list") certPolskaDomains[normalized] = indicator
+                    domains.getOrPut(normalized) { mutableListOf() }.add(indicator)
+                    if (indicator.category == "cert-pl-warning-list") {
+                        certPolskaDomains.getOrPut(normalized) { mutableListOf() }.add(indicator)
+                    }
                 }
                 IndicatorType.IPV4, IndicatorType.IPV6 -> {
                     if ('/' in normalized) {
@@ -48,7 +52,7 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
                         val bytes = runCatching { InetAddress.getByName(address).address }.getOrNull() ?: return@forEach
                         val target = if (bytes.size == 4) ipv4Ranges else ipv6Ranges
                         target += bytes to (prefix to indicator)
-                    } else ips[normalized] = indicator
+                    } else ips.getOrPut(normalized) { mutableListOf() }.add(indicator)
                 }
             }
         }
@@ -56,14 +60,13 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
 
     fun matchDomain(domain: String, nowEpochSeconds: Long = System.currentTimeMillis() / 1000): IndicatorMatch? {
         val normalized = normalize(IndicatorType.DOMAIN, domain) ?: return null
-        val indicator = domains[normalized] ?: run {
+        val indicator = domains[normalized]?.firstOrNull { isActive(it, nowEpochSeconds) } ?: run {
             val labels = normalized.split('.')
             (1 until labels.size).asSequence()
                 .map { labels.drop(it).joinToString(".") }
-                .mapNotNull { certPolskaDomains[it] }
-                .firstOrNull()
+                .flatMap { certPolskaDomains[it].orEmpty().asSequence() }
+                .firstOrNull { isActive(it, nowEpochSeconds) }
         } ?: return null
-        if (indicator.expiresAtEpochSeconds?.let { it <= nowEpochSeconds } == true) return null
         return IndicatorMatch(indicator, normalized)
     }
 
@@ -74,14 +77,19 @@ class LocalIocMatcher(indicators: Iterable<ThreatIndicator>) {
             else -> return null
         }
         val normalized = normalize(type, address) ?: return null
-        val indicator = ips[normalized] ?: run {
+        val indicator = ips[normalized]?.firstOrNull { isActive(it, nowEpochSeconds) } ?: run {
             val bytes = runCatching { InetAddress.getByName(normalized).address }.getOrNull() ?: return null
             val ranges = if (bytes.size == 4) ipv4Ranges else ipv6Ranges
-            ranges.firstOrNull { (network, rule) -> prefixMatches(bytes, network, rule.first) }?.second?.second
+            ranges.asSequence()
+                .filter { (network, rule) -> prefixMatches(bytes, network, rule.first) }
+                .map { it.second.second }
+                .firstOrNull { isActive(it, nowEpochSeconds) }
         } ?: return null
-        if (indicator.expiresAtEpochSeconds?.let { it <= nowEpochSeconds } == true) return null
         return IndicatorMatch(indicator, normalized)
     }
+
+    private fun isActive(indicator: ThreatIndicator, nowEpochSeconds: Long): Boolean =
+        indicator.expiresAtEpochSeconds?.let { it > nowEpochSeconds } ?: true
 
     companion object {
         fun normalize(type: IndicatorType, raw: String): String? {
