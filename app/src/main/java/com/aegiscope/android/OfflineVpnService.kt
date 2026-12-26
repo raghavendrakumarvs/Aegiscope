@@ -113,7 +113,12 @@ class OfflineVpnService : VpnService() {
                 .addRoute("::", 0)
 
             val accepted = linkedSetOf<String>()
-            if (!emergency) {
+            if (emergency) {
+                // The confirmation dialog promises Aegiscope remains available. Use
+                // Android's disallowed-app list so the app can stop protection and
+                // perform user-requested IOC updates while every other app is blocked.
+                builder.addDisallowedApplication(this.packageName)
+            } else {
                 requestedPackages.distinct().filter { it != this.packageName }.forEach { packageName ->
                     try {
                         builder.addAllowedApplication(packageName)
