@@ -37,9 +37,10 @@ class MonitorForwardingInstrumentedTest {
         val baselineLaunch = requireNotNull(context.packageManager.getLaunchIntentForPackage(probePackage)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra("dns_host", "example.com")
+            putExtra("run_id", "baseline")
         }
         context.startActivity(baselineLaunch)
-        val baselineResult = waitForProbe(context, 30_000)
+        val baselineResult = waitForProbe(context, "baseline", 30_000)
 
         val state = context.getSharedPreferences(OfflineVpnService.PREFS, Context.MODE_PRIVATE)
         val diagnostics = File(context.filesDir, MonitorDiagnostics.FILE_NAME)
@@ -62,9 +63,11 @@ class MonitorForwardingInstrumentedTest {
             requireNotNull(launch) { "Probe app is not installed in the emulator." }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             launch.putExtra("dns_host", listOf("example.com", "example.org", "example.net")[cycle])
+            val runId = "cycle-$cycle-${SystemClock.elapsedRealtime()}"
+            launch.putExtra("run_id", runId)
             context.startActivity(launch)
 
-            val result = waitForProbe(context, 30_000)
+            val result = waitForProbe(context, runId, 30_000)
             context.startService(Intent(context, OfflineVpnService::class.java).apply {
                 action = OfflineVpnService.ACTION_STOP
             })
@@ -138,7 +141,7 @@ class MonitorForwardingInstrumentedTest {
                 Regex("""udp_flow=([1-9]\d*)""").containsMatchIn(diagnosticText)
             val diagnosticTail = diagnostics.readLines().takeLast(100).joinToString("\n")
             assertTrue(
-                "Selected-app forwarding failed in cycle $cycle. Probe=$result\nDiagnostics:\n$diagnosticTail",
+                "Selected-app forwarding failed in cycle $cycle. Probe=$result; Baseline=$baselineResult\nDiagnostics:\n$diagnosticTail",
                 connectivityPassed && callbacksObserved
             )
         }
@@ -161,13 +164,15 @@ class MonitorForwardingInstrumentedTest {
         device.waitForIdle()
     }
 
-    private fun waitForProbe(context: Context, timeoutMs: Long): Map<String, String> {
+    private fun waitForProbe(context: Context, runId: String, timeoutMs: Long): Map<String, String> {
         var last = emptyMap<String, String>()
         val complete = waitFor(timeoutMs) {
             val cursor = context.contentResolver.query(probeResults, null, null, null, null)
                 ?: return@waitFor false
             cursor.use {
                 if (!it.moveToFirst()) return@use
+                // Ignore results left over from an earlier probe launch.
+                if (it.getString(it.getColumnIndexOrThrow("run_id")) != runId) return@use
                 last = mapOf(
                     "done" to it.getInt(it.getColumnIndexOrThrow("done")).toString(),
                     "dns" to it.getInt(it.getColumnIndexOrThrow("dns")).toString(),
