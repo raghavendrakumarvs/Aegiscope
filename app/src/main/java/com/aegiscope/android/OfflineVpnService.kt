@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +49,10 @@ class OfflineVpnService : VpnService() {
     private var firestackTunnel: Tunnel? = null
     private var firestackBridge: AegiscopeFirestackBridge? = null
     private val running = AtomicBoolean(false)
+    private val networkRefreshHandler = Handler(Looper.getMainLooper())
+    private val networkCallbackLock = Any()
+    @Volatile private var monitorNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkRefreshRunnable: Runnable? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -268,6 +275,7 @@ class OfflineVpnService : VpnService() {
 
             saveState(true, accepted, "", false, "MONITOR")
             MonitorDiagnostics.record(this, "monitor_tunnel=connected selected_count=${accepted.size}")
+            registerMonitorNetworkCallback()
             updateNotification("Monitoring network metadata for ${accepted.size} selected app(s)")
         } catch (error: Exception) {
             MonitorDiagnostics.record(this, "monitor_start_failed type=${error.javaClass.simpleName}")
@@ -282,6 +290,100 @@ class OfflineVpnService : VpnService() {
         }
     }
 
+    /**
+     * Keep the VPN's advertised underlay and Firestack's System DNS transport in
+     * sync with Android's default network. Aegiscope itself is outside the
+     * selected-app VPN, so this callback observes the device's real default route.
+     */
+    private fun registerMonitorNetworkCallback() {
+        unregisterMonitorNetworkCallback()
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scheduleMonitorNetworkRefresh()
+            }
+
+            override fun onLost(network: Network) {
+                // Keep the VPN alive while the underlay is unavailable. Android
+                // continues routing selected apps into the VPN until connectivity returns.
+                MonitorDiagnostics.record(this@OfflineVpnService, "monitor_underlying_network=lost_waiting_for_restore")
+                scheduleMonitorNetworkRefresh()
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                // Link properties include DNS server changes even when the Network is unchanged.
+                scheduleMonitorNetworkRefresh()
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback, networkRefreshHandler)
+            synchronized(networkCallbackLock) { monitorNetworkCallback = callback }
+            MonitorDiagnostics.record(this, "monitor_network_callback=registered")
+            scheduleMonitorNetworkRefresh()
+        } catch (error: Exception) {
+            MonitorDiagnostics.record(this, "monitor_network_callback_register_failed type=${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun scheduleMonitorNetworkRefresh() {
+        synchronized(networkCallbackLock) {
+            if (monitorNetworkCallback == null) return
+            networkRefreshRunnable?.let(networkRefreshHandler::removeCallbacks)
+            val refresh = object : Runnable {
+                override fun run() {
+                    synchronized(networkCallbackLock) {
+                        if (networkRefreshRunnable === this) networkRefreshRunnable = null
+                    }
+                    refreshMonitorUnderlyingNetwork()
+                }
+            }
+            networkRefreshRunnable = refresh
+            networkRefreshHandler.postDelayed(refresh, 350)
+        }
+    }
+
+    private fun refreshMonitorUnderlyingNetwork() {
+        val state = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (!state.getBoolean(KEY_ACTIVE, false) || state.getString(KEY_MODE, "OFF") != "MONITOR") return
+        val bridge = firestackBridge ?: return
+        val tunnel = firestackTunnel ?: return
+        val upstream = bridge.underlyingNetwork()
+        if (upstream == null) {
+            MonitorDiagnostics.record(this, "monitor_underlying_network=unavailable_waiting_for_restore")
+            return
+        }
+        try {
+            if (!setUnderlyingNetworks(arrayOf(upstream))) {
+                MonitorDiagnostics.record(this, "monitor_underlying_network=update_rejected")
+                return
+            }
+            val dnsServers = bridge.underlyingDnsServers()
+            if (dnsServers.isEmpty()) {
+                MonitorDiagnostics.record(this, "monitor_system_dns=refresh_skipped_no_servers")
+                return
+            }
+            // Firestack registers the System transport by a stable ID; setting it
+            // again replaces the previous transport when DNS changes.
+            Intra.setSystemDNS(tunnel, dnsServers.joinToString(","))
+            MonitorDiagnostics.record(this, "monitor_network_refresh=applied dns_server_count=${dnsServers.size}")
+        } catch (error: Exception) {
+            MonitorDiagnostics.record(this, "monitor_network_refresh=failed type=${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun unregisterMonitorNetworkCallback() {
+        val callback = synchronized(networkCallbackLock) {
+            networkRefreshRunnable?.let(networkRefreshHandler::removeCallbacks)
+            networkRefreshRunnable = null
+            monitorNetworkCallback.also { monitorNetworkCallback = null }
+        } ?: return
+        try {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+            MonitorDiagnostics.record(this, "monitor_network_callback=unregistered")
+        } catch (_: Exception) {
+            // The callback may already have been removed by Android during service teardown.
+        }
+    }
     private fun firestackTunState(tunnel: Tunnel): String {
         return try {
             val statMethod = tunnel.javaClass.methods.firstOrNull {
@@ -408,6 +510,7 @@ class OfflineVpnService : VpnService() {
 
     @Synchronized
     private fun stopFirewall(): Boolean {
+        unregisterMonitorNetworkCallback()
         running.set(false)
         val state = getSharedPreferences(PREFS, MODE_PRIVATE)
         val previousMode = state.getString(KEY_MODE, "OFF").orEmpty()
