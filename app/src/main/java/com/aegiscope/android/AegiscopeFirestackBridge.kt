@@ -343,13 +343,9 @@ class AegiscopeFirestackBridge(
         NetworkEventStore.add(event)
         matchDomain(domain, event)
         // Use the explicit Firestack System transport on ordinary networks.
-        // When Android reports Private DNS active, select Goos's cgo resolver so
-        // DNS lookups return through Android's OS resolver and retain that policy.
+        // Goos delegates to Android's OS resolver when Private DNS is active.
         return DNSOpts().apply {
             this.uid = uid
-            // Go's cgo resolver delegates to Android's OS resolver, preserving
-            // Private DNS when Android reports it active. Otherwise use the
-            // explicitly configured underlying-network DNS53 transport.
             this.tidcsv = if (privateDnsActive) Backend.Goos else Backend.System
             this.noblock = true
         }
