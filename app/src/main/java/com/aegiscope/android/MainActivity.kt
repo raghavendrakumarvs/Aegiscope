@@ -707,6 +707,10 @@ class MainActivity : AppCompatActivity() {
             13, MUTED
         ))
         status.addView(label(
+            "Country identification uses an offline IPv4 allocation database. Results are approximate network-location estimates; private, reserved, IPv6 and unlisted addresses show no country. The database is packaged with the app and no observed IP is sent anywhere.",
+            11, MUTED
+        ))
+        status.addView(label(
             "Monitor currently forwards IPv4 only. IPv6 traffic is not forwarded; IPv6-only services and IPv6 IOC matches are unavailable until IPv6 forwarding is validated.",
             12, AMBER
         ))
@@ -880,7 +884,9 @@ class MainActivity : AppCompatActivity() {
                             android.text.format.DateFormat.format(
                                 "HH:mm:ss", java.util.Date(event.timestampEpochMillis)
                             ).toString() + " · " + event.type.name.replace('_', ' ') +
-                                "\n" + destination + "\n" + event.evidence +
+                                "\n" + destination +
+                                (event.destinationCountryName?.let { "\nDestination country: $it (${event.destinationCountryCode})" } ?: "\nDestination country: unavailable") +
+                                "\n" + event.evidence +
                                 "\nAttribution: " + event.attributionConfidence.name.replace('_', ' ')
                         }
                     }
@@ -951,6 +957,14 @@ class MainActivity : AppCompatActivity() {
                     destination + (event.destinationPort?.let { ":$it" } ?: ""),
                     11, MUTED
                 ))
+                if (event.destinationCountryName != null) {
+                    item.addView(label(
+                        "Destination country: " + event.destinationCountryName + " (" + event.destinationCountryCode + ")",
+                        10, TEAL
+                    ))
+                } else if (event.destinationIp != null) {
+                    item.addView(label("Destination country: unavailable for this address or database entry", 10, MUTED))
+                }
                 item.addView(label(
                     android.text.format.DateFormat.format(
                         "HH:mm:ss", java.util.Date(event.timestampEpochMillis)

@@ -24,6 +24,8 @@ data class NetworkObservationEvent(
     val protocol: String? = null,
     val destinationIp: String? = null,
     val destinationPort: Int? = null,
+    val destinationCountryCode: String? = null,
+    val destinationCountryName: String? = null,
     val dnsName: String? = null,
     val dnsRecordType: Int? = null,
     val answerIps: List<String> = emptyList(),
