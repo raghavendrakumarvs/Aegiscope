@@ -201,7 +201,7 @@ class MainActivity : AppCompatActivity() {
                 newest !== lastShownEvent && currentFocus !is android.widget.EditText
             ) {
                 lastShownEvent = newest
-                val scroller = content.parent as? android.widget.ScrollView
+                val scroller = pageScroll
                 val y = scroller?.scrollY ?: 0
                 render()
                 scroller?.post { scroller.scrollTo(0, y) }
