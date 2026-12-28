@@ -12,7 +12,7 @@ enum class NetworkEventType {
     IOC_MATCH
 }
 
-enum class AttributionConfidence { EXACT_UID, SELECTED_APP_GROUP, UNKNOWN }
+enum class AttributionConfidence { EXACT_UID, SHARED_UID, UNKNOWN }
 
 data class NetworkObservationEvent(
     val type: NetworkEventType,
