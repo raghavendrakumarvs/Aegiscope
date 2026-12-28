@@ -192,8 +192,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lastShownEvent: Any? = null
+    private val monitorRefresh = object : Runnable {
+        override fun run() {
+            val newest = NetworkEventStore.snapshot(1).lastOrNull()
+            // Redraw only for new events, and never while the user is typing.
+            if (tab == "Protect" && protectionSection == "Monitor" &&
+                newest !== lastShownEvent && currentFocus !is android.widget.EditText
+            ) {
+                lastShownEvent = newest
+                val scroller = content.parent as? android.widget.ScrollView
+                val y = scroller?.scrollY ?: 0
+                render()
+                scroller?.post { scroller.scrollTo(0, y) }
+            }
+            content.postDelayed(this, 2_000)
+        }
+    }
+
+    override fun onPause() {
+        content.removeCallbacks(monitorRefresh)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        content.removeCallbacks(monitorRefresh)
+        content.post(monitorRefresh)
         // Do not rescan hundreds of packages on every return to the foreground.
         // Inventory refresh is explicit via the Rescan action in App Intelligence.
     }
