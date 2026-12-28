@@ -25,7 +25,7 @@ class MonitorUiResponsivenessInstrumentedTest {
         context.startActivity(launch)
         assertTrue("Aegiscope did not open", device.wait(Until.hasObject(By.text("AEGISCOPE")), 10_000))
 
-        listOf("Apps", "Privacy", "Protect").forEach { tab ->
+        listOf("Intelligence", "Privacy", "Protect").forEach { tab ->
             tapResponsive(device, By.text(tab), "Open $tab tab")
         }
         tapResponsive(device, By.text("Monitor"), "Open Monitor section")
