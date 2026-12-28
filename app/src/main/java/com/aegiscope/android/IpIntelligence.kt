@@ -76,7 +76,7 @@ object IpIntelSync{
  fun run(context:Context):Pair<Int,Int>{var updated=0;var failed=0;IpIntelDatabase(context).use{db->sources.forEach{s->try{
   val sum=checksum(s.file);if(db.checksum(s.id)==sum&&db.rowCount(s.id)>0)db.markCurrent(s.id,sum)else{val f=download(s,context.cacheDir);try{f.inputStream().use{db.replace(s.id,sum,it,s.gzip)}}finally{f.delete()};updated++}
  }catch(e:Exception){failed++;db.fail(s.id,e.message?:e.javaClass.simpleName)}}};return updated to failed}
- private fun checksum(name:String):String{val u=URL(BASE.replace("/latest/","/checksum/")+name+".sha256");val value=String(request(u,131072),Charsets.UTF_8).trim().substringBefore(' ');require(value.matches(Regex("[0-9a-fA-F]{64}"))){"Invalid checksum for "+name};return value.lowercase(Locale.ROOT)}
+ private fun checksum(name:String):String{val u=URL(BASE+"checksum/"+name+".sha256");val value=String(request(u,131072),Charsets.UTF_8).trim().substringBefore(' ');require(value.matches(Regex("[0-9a-fA-F]{64}"))){"Invalid checksum for "+name};return value.lowercase(Locale.ROOT)}
  private fun download(s:Source,dir:File):File{val f=File(dir,"ipintel-"+s.id+".tmp");f.delete();val c=(URL(BASE+"latest/"+s.file).openConnection() as HttpURLConnection).apply{connectTimeout=30000;readTimeout=90000;instanceFollowRedirects=true;setRequestProperty("User-Agent","Aegiscope-Android/2.1")}
   try{require(c.responseCode in 200..299){"HTTP "+c.responseCode+" downloading "+s.id};c.inputStream.use{input->f.outputStream().buffered().use{out->val b=ByteArray(65536);var total=0L;while(true){val n=input.read(b);if(n<0)break;total+=n;require(total<=s.max){s.id+" database exceeds size limit"};out.write(b,0,n)}}}}finally{c.disconnect()}
   require(sha(f)==checksum(s.file)){s.id+" SHA-256 verification failed"};require(f.length()>0){"Empty "+s.id+" database"};return f
@@ -87,5 +87,6 @@ object IpIntelSync{
 class IpIntelRefreshWorker(context:Context,params:WorkerParameters):Worker(context,params){override fun doWork():Result=try{val r=IpIntelSync.run(applicationContext);if(r.second==0)Result.success()else Result.retry()}catch(_:Exception){Result.retry()}}
 object IpIntelScheduler{
  fun schedule(context:Context){val req=PeriodicWorkRequestBuilder<IpIntelRefreshWorker>(24,TimeUnit.HOURS).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()).build();WorkManager.getInstance(context).enqueueUniquePeriodicWork("aegiscope-ipintel-daily",ExistingPeriodicWorkPolicy.UPDATE,req)}
+ fun refreshInitial(context:Context){val req=OneTimeWorkRequestBuilder<IpIntelRefreshWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()).build();WorkManager.getInstance(context).enqueueUniqueWork("aegiscope-ipintel-initial",ExistingWorkPolicy.KEEP,req)}
  fun refreshNow(context:Context){val req=OneTimeWorkRequestBuilder<IpIntelRefreshWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build();WorkManager.getInstance(context).enqueueUniqueWork("aegiscope-ipintel-manual",ExistingWorkPolicy.REPLACE,req)}
 }

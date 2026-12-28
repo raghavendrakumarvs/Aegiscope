@@ -173,7 +173,7 @@ class MainActivity : AppCompatActivity() {
             runCatching { IocFeedRefreshScheduler.schedule(applicationContext) }
             runCatching { IpIntelScheduler.schedule(applicationContext) }
             val intelPrefs = getSharedPreferences("aegiscope_ipintel_settings", MODE_PRIVATE)
-            if (!intelPrefs.getBoolean("initial_sync_queued", false)) runCatching { IpIntelScheduler.refreshNow(applicationContext); intelPrefs.edit().putBoolean("initial_sync_queued", true).commit() }
+            if (!intelPrefs.getBoolean("initial_sync_queued", false)) runCatching { IpIntelScheduler.refreshInitial(applicationContext); intelPrefs.edit().putBoolean("initial_sync_queued", true).commit() }
             val feedPrefs = getSharedPreferences("aegiscope_ioc_settings", MODE_PRIVATE)
             if (!feedPrefs.getBoolean("initial_feed_sync_queued", false)) {
                 runCatching {
