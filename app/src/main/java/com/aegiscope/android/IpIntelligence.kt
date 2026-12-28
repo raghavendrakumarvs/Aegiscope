@@ -44,10 +44,10 @@ class IpIntelDatabase(context:Context):SQLiteOpenHelper(context.applicationConte
     val start=f[0].trim().toLong();val end=f[1].trim().toLong();require(start>=0&&end>=start&&end<=4294967295L&&start>=previous){"Invalid or unsorted "+id+" range."};previous=start
     val country=if(id=="country"||id=="city")f[2].trim().uppercase(Locale.ROOT)else null
     if(country!=null)require(country.matches(Regex("[A-Z]{2}"))){"Invalid country code."}
-    val region=if(id=="city")listOfNotNull(f.getOrNull(3),f.getOrNull(4)).map{it.trim()}.filter{it.isNotBlank()}.distinct().joinToString(", ").ifBlank{null}else null
-    val city=if(id=="city")f.getOrNull(5)?.trim()?.ifBlank{null}else null
+    val region=if(id=="city")listOfNotNull(f.getOrNull(3),f.getOrNull(4)).map{it.trim()}.filter{it.isNotBlank()}.distinct().joinToString(", ").takeIf{it.isNotBlank()}else null
+    val city=if(id=="city")f.getOrNull(5)?.trim()?.takeIf{it.isNotBlank()}else null
     val asn=if(id=="asn")f[2].trim().toLong()else null
-    val org=if(id=="asn")f.getOrNull(3)?.trim()?.ifBlank{null}else null
+    val org=if(id=="asn")f.getOrNull(3)?.trim()?.takeIf{it.isNotBlank()}else null
     st.clearBindings();st.bindString(1,id);st.bindLong(2,start);st.bindLong(3,end)
     if(country==null)st.bindNull(4)else st.bindString(4,country);if(region==null)st.bindNull(5)else st.bindString(5,region);if(city==null)st.bindNull(6)else st.bindString(6,city);if(asn==null)st.bindNull(7)else st.bindLong(7,asn);if(org==null)st.bindNull(8)else st.bindString(8,org)
     st.executeInsert();count++;require(count<=2500000){id+" range count exceeds safety limit."}
