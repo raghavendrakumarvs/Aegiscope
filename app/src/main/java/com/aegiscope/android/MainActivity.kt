@@ -41,7 +41,8 @@ class MainActivity : AppCompatActivity() {
     private var appsLoading = false
     private val blocked = linkedSetOf<String>()
     private val monitored = linkedSetOf<String>()
-    private val iconCache = HashMap<String, Drawable>()
+    private val iconCache = java.util.concurrent.ConcurrentHashMap<String, Drawable>()
+    private val iconLoader = java.util.concurrent.Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "Aegiscope-IconLoader").apply { isDaemon = true } }
     private var tab = "Home"
     private var protectionSection = "Protect"
     private var query = ""
@@ -426,12 +427,21 @@ class MainActivity : AppCompatActivity() {
         scaleType = ImageView.ScaleType.FIT_CENTER
         setPadding(dp(5), dp(5), dp(5), dp(5))
         background = rounded(SURFACE, 13)
-        val cached = iconCache[packageName] ?: try {
-            packageManager.getApplicationIcon(packageName).also { iconCache[packageName] = it }
-        } catch (_: Exception) {
-            getDrawable(android.R.drawable.sym_def_app_icon)
+        tag = packageName
+        setImageDrawable(getDrawable(android.R.drawable.sym_def_app_icon))
+        val cached = iconCache[packageName]
+        if (cached != null) {
+            setImageDrawable(cached.constantState?.newDrawable(resources)?.mutate() ?: cached)
+        } else {
+            // PackageManager resource lookup can block. Load icons away from the UI thread.
+            iconLoader.execute {
+                val loaded = runCatching { packageManager.getApplicationIcon(packageName) }.getOrNull()
+                if (loaded != null) {
+                    iconCache[packageName] = loaded
+                    post { if (tag == packageName) setImageDrawable(loaded.constantState?.newDrawable(resources)?.mutate() ?: loaded) }
+                }
+            }
         }
-        setImageDrawable(cached?.constantState?.newDrawable(resources)?.mutate() ?: cached)
     }
 
     private fun assess(app: AppInfo) {
@@ -744,7 +754,7 @@ class MainActivity : AppCompatActivity() {
             ))
             content.addView(row(
                 label("SELECT APPS TO MONITOR", 11, TEAL, true),
-                label(monitored.size.toString() + " selected", 11, MUTED, true)
+                label(monitored.size.toString() + " selected", 11, MUTED, true).apply { tag = "monitor_selected_count" }
             ), params(7, 0))
             val monitorSearch = EditText(this).apply {
                 hint = "Find an app to monitor"
@@ -1061,7 +1071,11 @@ class MainActivity : AppCompatActivity() {
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) monitored.add(app.packageName) else monitored.remove(app.packageName)
                     prefs.edit().putStringSet("monitored_packages", monitored.toSet()).apply()
-                    render()
+                    content.findViewWithTag<TextView>("monitor_selected_count")?.text = "${monitored.size} selected"
+                    content.findViewWithTag<TextView>("monitor_start_action")?.apply {
+                        isEnabled = monitored.isNotEmpty()
+                        alpha = if (isEnabled) 1f else 0.42f
+                    }
                 }
             }
             line.addView(sw)
@@ -1520,7 +1534,25 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent) else startService(intent)
             toast("Network monitor start requested. Android is establishing the local VPN.")
         } catch (e: Exception) { toast("Unable to start network monitor: " + e.message) }
-        content.postDelayed({ render() }, 1200)
+        awaitMonitorStart(0)
+    }
+
+    private fun awaitMonitorStart(attempt: Int) {
+        if (isFinishing || isDestroyed) return
+        val state = getSharedPreferences(OfflineVpnService.PREFS, MODE_PRIVATE)
+        if (state.getBoolean(OfflineVpnService.KEY_ACTIVE, false) &&
+            state.getString(OfflineVpnService.KEY_MODE, "OFF") == "MONITOR") {
+            render()
+            toast("Network monitoring is active.")
+            return
+        }
+        val error = state.getString(OfflineVpnService.KEY_ERROR, "").orEmpty()
+        if (error.isNotBlank() || attempt >= 40) {
+            render()
+            toast(if (error.isNotBlank()) "Monitor could not start: $error" else "Monitor start is taking longer than expected. Check its status.")
+            return
+        }
+        content.postDelayed({ awaitMonitorStart(attempt + 1) }, 250)
     }
 
     private fun stopFirewall() {
@@ -1599,7 +1631,8 @@ class MainActivity : AppCompatActivity() {
             background = rounded(TEAL, 13)
             isEnabled = startEnabled
             alpha = if (startEnabled) 1f else 0.42f
-            setOnClickListener { if (startEnabled) startClick() }
+            if (startText.contains("monitor", ignoreCase = true) || startText == "Apply selection") tag = "monitor_start_action"
+            setOnClickListener { if (isEnabled) startClick() }
         }
         val stop = label(stopText, 12, AMBER, true).apply {
             gravity = Gravity.CENTER
