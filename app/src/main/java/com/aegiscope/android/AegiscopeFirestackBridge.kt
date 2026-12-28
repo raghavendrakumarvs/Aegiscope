@@ -33,8 +33,8 @@ class AegiscopeFirestackBridge(
 ) : Bridge {
     private val connectivity = vpnService.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val ownerResolver = FlowOwnerResolver(vpnService)
-    // Loaded once before flow callbacks; all lookups are local and use immutable in-memory ranges.
-    private val countryLookup = OfflineCountryLookup.fromAssets(vpnService)
+    // Indexed local databases; no per-flow geolocation network requests.
+    private val ipIntelLookup = IpIntelLookup(vpnService)
     private val activeFlows = ConcurrentHashMap<String, NetworkObservationEvent>()
     private val packageCache = ConcurrentHashMap<Int, List<String>>()
     private val forwardingErrorReported = AtomicBoolean(false)
@@ -69,6 +69,7 @@ class AegiscopeFirestackBridge(
     @Synchronized
     fun deactivate() {
         callbacksActive = false
+        runCatching { ipIntelLookup.close() }
     }
 
     @Synchronized
@@ -227,7 +228,7 @@ class AegiscopeFirestackBridge(
         val knownDomains = csv(domains)
         val realAddresses = csv(realIps).filter(::looksLikeIp)
         val destinationIp = endpoint?.first?.takeIf(::looksLikeIp) ?: realAddresses.firstOrNull()
-        val destinationCountry = destinationIp?.let(countryLookup::lookup)
+        val destinationIntel = destinationIp?.let(ipIntelLookup::lookup)
         val protocolName = when (protocol) {
             6 -> "TCP"
             17 -> "UDP"
@@ -248,8 +249,12 @@ class AegiscopeFirestackBridge(
             protocol = protocolName,
             destinationIp = destinationIp,
             destinationPort = endpoint?.second,
-            destinationCountryCode = destinationCountry?.code,
-            destinationCountryName = destinationCountry?.name,
+            destinationCountryCode = destinationIntel?.countryCode,
+            destinationCountryName = destinationIntel?.countryName,
+            destinationRegion = destinationIntel?.region,
+            destinationCity = destinationIntel?.city,
+            destinationAsn = destinationIntel?.asn,
+            destinationAsnOrganization = destinationIntel?.asnOrganization,
             answerIps = realAddresses,
             evidence = buildString {
                 append("Firestack flow callback; route decision requested.")

@@ -171,6 +171,9 @@ class MainActivity : AppCompatActivity() {
         render()
         Thread({
             runCatching { IocFeedRefreshScheduler.schedule(applicationContext) }
+            runCatching { IpIntelScheduler.schedule(applicationContext) }
+            val intelPrefs = getSharedPreferences("aegiscope_ipintel_settings", MODE_PRIVATE)
+            if (!intelPrefs.getBoolean("initial_sync_queued", false)) runCatching { IpIntelScheduler.refreshInitial(applicationContext); intelPrefs.edit().putBoolean("initial_sync_queued", true).commit() }
             val feedPrefs = getSharedPreferences("aegiscope_ioc_settings", MODE_PRIVATE)
             if (!feedPrefs.getBoolean("initial_feed_sync_queued", false)) {
                 runCatching {
@@ -886,6 +889,8 @@ class MainActivity : AppCompatActivity() {
                             ).toString() + " · " + event.type.name.replace('_', ' ') +
                                 "\n" + destination +
                                 (event.destinationCountryName?.let { "\nDestination country: $it (${event.destinationCountryCode})" } ?: "\nDestination country: unavailable") +
+                                (event.destinationCity?.let { "\nCity: " + it + (event.destinationRegion?.let { region -> ", $region" } ?: "") } ?: "") +
+                                (event.destinationAsn?.let { "\nASN: AS$it" + (event.destinationAsnOrganization?.let { org -> " · $org" } ?: "") } ?: "") +
                                 "\n" + event.evidence +
                                 "\nAttribution: " + event.attributionConfidence.name.replace('_', ' ')
                         }
@@ -965,6 +970,8 @@ class MainActivity : AppCompatActivity() {
                 } else if (event.destinationIp != null) {
                     item.addView(label("Destination country: unavailable for this address or database entry", 10, MUTED))
                 }
+                if (!event.destinationCity.isNullOrBlank()) item.addView(label("City: " + event.destinationCity + (event.destinationRegion?.let { ", $it" } ?: ""), 10, MUTED))
+                if (event.destinationAsn != null) item.addView(label("ASN: AS" + event.destinationAsn + (event.destinationAsnOrganization?.let { " · $it" } ?: ""), 10, MUTED))
                 item.addView(label(
                     android.text.format.DateFormat.format(
                         "HH:mm:ss", java.util.Date(event.timestampEpochMillis)
@@ -1228,6 +1235,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        content.addView(section("IP ADDRESS INTELLIGENCE"))
+        val intelStatuses = runCatching { IpIntelDatabase(this).use { it.statuses() } }.getOrDefault(emptyList())
+        val intelCard = card()
+        intelCard.addView(label("OFFLINE COUNTRY · CITY · ASN DATA", 13, TEAL, true))
+        intelCard.addView(label("Country and ASN datasets are checked daily; city data monthly. Automatic downloads run on unmetered networks to avoid unexpected mobile-data usage. Manual updates can use any connected network. Initial download is approximately 85 MB. All lookups remain on this device.", 12, MUTED))
+        listOf("country" to "Destination country (PDDL)", "city" to "City / region (DB-IP Lite)", "asn" to "ASN / network operator (PDDL)").forEach { (id, title) ->
+            val st = intelStatuses.firstOrNull { it.dataset == id }
+            intelCard.addView(label(title, 12, WHITE, true))
+            intelCard.addView(label(if (st == null) "Not downloaded yet" else st.rowCount.toString() + " ranges · " + st.status + " · Last success: " + (st.lastSuccess?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it * 1000)) } ?: "Never"), 10, if (st?.status == "CURRENT") TEAL else AMBER))
+            if (!st?.error.isNullOrBlank()) intelCard.addView(label(st?.error.orEmpty(), 10, MUTED))
+        }
+        secondary(intelCard, "Check and update IP intelligence") { IpIntelScheduler.refreshNow(this); toast("IP intelligence update queued. Initial database download may be large."); content.postDelayed({ if (!isFinishing && !isDestroyed) render() }, 2500) }
+        content.addView(intelCard, params(0, 10))
+        content.addView(label("City data attribution: IP geolocation by DB-IP.com, CC BY 4.0.", 10, MUTED))
+        secondary(content, "DB-IP data source and licence") { openExternal("https://db-ip.com/") }
+        secondary(content, "Country and ASN data source") { openExternal("https://github.com/sapics/ip-location-db") }
         content.addView(section("COMMUNITY SOURCE CREDITS"))
         val credits = card()
         credits.addView(label("CERT Polska Warning List", 15, WHITE, true))
