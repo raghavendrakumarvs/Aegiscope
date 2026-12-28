@@ -683,6 +683,16 @@ class MainActivity : AppCompatActivity() {
             it.type == NetworkEventType.DNS_QUERY_OBSERVED ||
                 it.type == NetworkEventType.DNS_RESPONSE_OBSERVED
         }
+        val connectionEvents = events.filter {
+            it.type == NetworkEventType.CONNECTION_ATTEMPT_OBSERVED ||
+                it.type == NetworkEventType.CONNECTION_ESTABLISHED ||
+                it.type == NetworkEventType.DATAGRAM_OBSERVED
+        }
+        val uidAttributedEvents = connectionEvents.count { it.uid != null }
+        val unidentifiedEvents = connectionEvents.count { it.uid == null }
+        val sharedUidEvents = connectionEvents.count {
+            it.attributionConfidence == AttributionConfidence.SHARED_UID
+        }
         val selectedApps = apps.filter { it.packageName in monitored && it.packageName != packageName }
             .sortedBy { it.appName.lowercase() }
 
@@ -791,6 +801,10 @@ class MainActivity : AppCompatActivity() {
             connections.toString() + " connection events  ·  " + dns.toString() +
                 " DNS events  ·  History is held in memory for this session",
             10, MUTED
+        ))
+        content.addView(label(
+            "$uidAttributedEvents UID-attributed  ·  $unidentifiedEvents unidentified  ·  $sharedUidEvents shared-UID events",
+            10, if (unidentifiedEvents > 0 || sharedUidEvents > 0) AMBER else MUTED
         ))
 
         content.addView(section("MONITORED APPLICATIONS"))
@@ -920,8 +934,8 @@ class MainActivity : AppCompatActivity() {
             recentEvents.forEach { event ->
                 val appText = event.packageName
                     ?: event.packageNames.joinToString().ifBlank {
-                        if (event.uid != null) "UID " + event.uid + " · app attribution unavailable"
-                        else "App attribution unavailable"
+                        if (event.uid != null) "UID " + event.uid + " · package unavailable"
+                        else "Unidentified app"
                     }
                 val destination = event.indicatorValue ?: event.dnsName
                     ?: event.destinationIp ?: event.answerIps.joinToString().ifBlank {
