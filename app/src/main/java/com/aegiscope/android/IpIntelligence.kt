@@ -58,7 +58,7 @@ class IpIntelDatabase(context:Context):SQLiteOpenHelper(context.applicationConte
   }finally{db.endTransaction();runCatching{reader.close()}}
   return count
  }
- @Synchronized fun lookup(id:String,ip:Long):IpIntelRecord?=readableDatabase.query("ranges",arrayOf("country","region","city","asn","org"),"dataset=? AND start_ip<=? AND end_ip>=?",arrayOf(id,ip.toString(),ip.toString()),null,null,"start_ip DESC","1").use{c->if(!c.moveToFirst())null else IpIntelRecord(c.getString(0),null,c.getString(1),c.getString(2),if(c.isNull(3))null else c.getLong(3),c.getString(4))}
+ @Synchronized fun lookup(id:String,ip:Long):IpIntelRecord?=readableDatabase.query("ranges",arrayOf("end_ip","country","region","city","asn","org"),"dataset=? AND start_ip<=?",arrayOf(id,ip.toString()),null,null,"start_ip DESC","1").use{c->if(!c.moveToFirst()||ip>c.getLong(0))null else IpIntelRecord(c.getString(1),null,c.getString(2),c.getString(3),if(c.isNull(4))null else c.getLong(4),c.getString(5))}
  private fun parseCsv(line:String):List<String>{val out=mutableListOf<String>();val field=StringBuilder();var quoted=false;var i=0;while(i<line.length){val ch=line[i];if(quoted){if(ch=='"'&&i+1<line.length&&line[i+1]=='"'){field.append('"');i++}else if(ch=='"')quoted=false else field.append(ch)}else when(ch){'"'->if(field.isEmpty())quoted=true else field.append(ch);','->{out+=field.toString();field.setLength(0)};else->field.append(ch)};i++};require(!quoted){"Malformed quoted CSV."};out+=field.toString();return out}
 }
 class IpIntelLookup(context:Context):AutoCloseable{
