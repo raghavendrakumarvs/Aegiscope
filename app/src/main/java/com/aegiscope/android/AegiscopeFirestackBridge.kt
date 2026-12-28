@@ -45,13 +45,19 @@ class AegiscopeFirestackBridge(
     private val inflowCount = AtomicLong()
     private val dnsQueryCount = AtomicLong()
     private val dnsResponseCount = AtomicLong()
+    private val tcpUidResolvedCount = AtomicLong()
+    private val tcpUidUnresolvedCount = AtomicLong()
+    private val udpUidResolvedCount = AtomicLong()
+    private val udpUidUnresolvedCount = AtomicLong()
     @Volatile private var callbacksActive = true
     @Volatile private var privateDnsActive = false
 
     fun callbackSummary(): String =
         "bind4=${bind4Count.get()} bind6=${bind6Count.get()} protect=${protectCount.get()} " +
             "flow=${flowCount.get()} tcp_flow=${tcpFlowCount.get()} udp_flow=${udpFlowCount.get()} " +
-            "inflow=${inflowCount.get()} dns_query=${dnsQueryCount.get()} dns_response=${dnsResponseCount.get()}"
+            "inflow=${inflowCount.get()} dns_query=${dnsQueryCount.get()} dns_response=${dnsResponseCount.get()} " +
+            "tcp_uid_resolved=${tcpUidResolvedCount.get()} tcp_uid_unresolved=${tcpUidUnresolvedCount.get()} " +
+            "udp_uid_resolved=${udpUidResolvedCount.get()} udp_uid_unresolved=${udpUidUnresolvedCount.get()}"
 
     /**
      * Called only after Firestack reports that its underlying netstack is disabled.
@@ -209,7 +215,13 @@ class AegiscopeFirestackBridge(
         }
         val endpoint = parseEndpoint(dst)
         val uidValue = uid.takeIf { it >= 0 }
-        val packages = if (uidValue != null) packagesForUid(uidValue) else selectedPackages.sorted()
+        when (protocol) {
+            6 -> if (uidValue != null) tcpUidResolvedCount.incrementAndGet() else tcpUidUnresolvedCount.incrementAndGet()
+            17 -> if (uidValue != null) udpUidResolvedCount.incrementAndGet() else udpUidUnresolvedCount.incrementAndGet()
+        }
+        // Never attribute an unresolved flow to every selected app. That creates
+        // false cross-app activity when multiple applications are monitored.
+        val packages = if (uidValue != null) packagesForUid(uidValue) else emptyList()
         val knownDomains = csv(domains)
         val realAddresses = csv(realIps).filter(::looksLikeIp)
         val destinationIp = endpoint?.first?.takeIf(::looksLikeIp) ?: realAddresses.firstOrNull()
@@ -225,7 +237,11 @@ class AegiscopeFirestackBridge(
             packageName = packages.singleOrNull(),
             packageNames = packages,
             uid = uidValue,
-            attributionConfidence = if (uidValue != null) AttributionConfidence.EXACT_UID else AttributionConfidence.SELECTED_APP_GROUP,
+            attributionConfidence = when {
+                uidValue == null -> AttributionConfidence.UNKNOWN
+                packages.size > 1 -> AttributionConfidence.SHARED_UID
+                else -> AttributionConfidence.EXACT_UID
+            },
             protocol = protocolName,
             destinationIp = destinationIp,
             destinationPort = endpoint?.second,
@@ -236,7 +252,7 @@ class AegiscopeFirestackBridge(
                 if (knownDomains.isNotEmpty()) append(" Domain correlation: ${knownDomains.joinToString()}.")
                 if (probableDomains.orEmpty().isNotBlank()) append(" Probable domain hints: $probableDomains.")
                 if (blocklists.orEmpty().isNotBlank()) append(" Resolver blocklist context: $blocklists.")
-                if (packages.isEmpty()) append(" App identity is unresolved; selected-app group only.")
+                if (packages.isEmpty()) append(" App identity is unresolved; no application has been assumed.")
             }
         )
         NetworkEventStore.add(event)
@@ -432,9 +448,9 @@ class AegiscopeFirestackBridge(
 
     private fun packagesForUid(uid: Int): List<String> {
         return packageCache.getOrPut(uid) {
-            vpnService.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
-                .filter { it in selectedPackages }
-                .sorted()
+            // A UID can be shared by multiple installed packages. Preserve the
+            // complete package set so the UI can disclose that ambiguity.
+            vpnService.packageManager.getPackagesForUid(uid)?.toList().orEmpty().sorted()
         }
     }
 
