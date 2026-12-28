@@ -29,6 +29,16 @@ android {
         versionName = "2.1.0-rc1"
     }
 
+    // Firestack embeds a large native library for each ABI. Ship one ABI per APK.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     signingConfigs {
         if (hasSharedDebugSigning) {
             create("sharedDebug") {

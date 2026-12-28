@@ -98,7 +98,7 @@ jobs:
             adb -s "$ANDROID_SERIAL" wait-for-device
             adb -s "$ANDROID_SERIAL" devices -l
             test "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = "1"
-            adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+            adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb -s "$ANDROID_SERIAL" shell appops set com.aegiscope.android ACTIVATE_VPN allow
             adb -s "$ANDROID_SERIAL" install -r probe/build/outputs/apk/debug/probe-debug.apk
             gradle --no-daemon :app:connectedDebugAndroidTest || { echo "Instrumentation failed; collecting VPN state before emulator shutdown."; adb -s "$ANDROID_SERIAL" shell dumpsys connectivity > "$RUNNER_TEMP/aegiscope-connectivity-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell dumpsys vpn > "$RUNNER_TEMP/aegiscope-vpn-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell dumpsys activity services com.aegiscope.android > "$RUNNER_TEMP/aegiscope-service-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" logcat -d -t 3000 > "$RUNNER_TEMP/aegiscope-logcat-after-failure.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell am force-stop com.aegiscope.android || true; sleep 3; adb -s "$ANDROID_SERIAL" shell dumpsys connectivity > "$RUNNER_TEMP/aegiscope-connectivity-after-force-stop.txt" 2>&1 || true; adb -s "$ANDROID_SERIAL" shell dumpsys vpn > "$RUNNER_TEMP/aegiscope-vpn-after-force-stop.txt" 2>&1 || true; echo "Post-failure diagnostics captured."; exit 1; }
@@ -123,20 +123,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Name emulator-tested APK and generate checksum
+      - name: Name emulator-tested x86_64 APK and generate checksum
         if: success()
         run: |
           cd app/build/outputs/apk/debug
-          cp app-debug.apk Aegiscope-2.1.0-rc1-emulator-tested.apk
-          sha256sum Aegiscope-2.1.0-rc1-emulator-tested.apk > Aegiscope-2.1.0-rc1-emulator-tested.apk.sha256
+          cp app-x86_64-debug.apk Aegiscope-2.1.0-rc1-emulator-tested-x86_64.apk
+          sha256sum Aegiscope-2.1.0-rc1-emulator-tested-x86_64.apk > Aegiscope-2.1.0-rc1-emulator-tested-x86_64.apk.sha256
 
       - name: Upload emulator-tested APK
         if: success()
         uses: actions/upload-artifact@v6
         with:
-          name: Aegiscope-2.1.0-rc1-emulator-tested
+          name: Aegiscope-2.1.0-rc1-emulator-tested-x86_64
           path: |
-            app/build/outputs/apk/debug/Aegiscope-2.1.0-rc1-emulator-tested.apk
-            app/build/outputs/apk/debug/Aegiscope-2.1.0-rc1-emulator-tested.apk.sha256
+            app/build/outputs/apk/debug/Aegiscope-2.1.0-rc1-emulator-tested-x86_64.apk
+            app/build/outputs/apk/debug/Aegiscope-2.1.0-rc1-emulator-tested-x86_64.apk.sha256
           if-no-files-found: error
           retention-days: 90
