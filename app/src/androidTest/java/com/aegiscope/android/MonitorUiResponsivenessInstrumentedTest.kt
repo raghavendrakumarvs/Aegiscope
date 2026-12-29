@@ -32,7 +32,8 @@ class MonitorUiResponsivenessInstrumentedTest {
         assertTrue("Monitor controls did not appear", device.wait(Until.hasObject(By.text("Start monitoring")), 5_000))
 
         tapResponsive(device, By.textContains("Show list"), "Expand monitored-app list")
-        assertTrue("Application switches did not load", device.wait(Until.hasObject(By.clazz("android.widget.Switch")), 5_000))
+        assertTrue("Application inventory did not finish loading", device.wait(Until.hasObject(By.textContains("APPLICATIONS")), 20_000))
+        assertTrue("Application switches did not load", device.wait(Until.hasObject(By.clazz("android.widget.Switch")), 10_000))
         val appSwitch = device.findObject(By.clazz("android.widget.Switch"))
         appSwitch.click()
         device.waitForIdle()

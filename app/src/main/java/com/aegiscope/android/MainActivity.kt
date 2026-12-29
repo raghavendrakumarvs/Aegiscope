@@ -170,18 +170,9 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         render()
+        // Populate the app inventory before starting optional feed/database syncs.
+        // Those syncs may download large datasets and must never delay app selection.
         Thread({
-            runCatching { IocFeedRefreshScheduler.schedule(applicationContext) }
-            runCatching { IpIntelScheduler.schedule(applicationContext) }
-            val intelPrefs = getSharedPreferences("aegiscope_ipintel_settings", MODE_PRIVATE)
-            if (!intelPrefs.getBoolean("initial_sync_queued", false)) runCatching { IpIntelScheduler.refreshInitial(applicationContext); intelPrefs.edit().putBoolean("initial_sync_queued", true).commit() }
-            val feedPrefs = getSharedPreferences("aegiscope_ioc_settings", MODE_PRIVATE)
-            if (!feedPrefs.getBoolean("initial_feed_sync_queued", false)) {
-                runCatching {
-                    IocFeedRefreshScheduler.refreshNow(applicationContext)
-                    feedPrefs.edit().putBoolean("initial_feed_sync_queued", true).commit()
-                }
-            }
             val scannedApps = scanner.scanInstalledApps()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
@@ -191,6 +182,27 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }, "Aegiscope-AppInventory").apply {
+            isDaemon = true
+            start()
+        }
+        Thread({
+            runCatching { IocFeedRefreshScheduler.schedule(applicationContext) }
+            runCatching { IpIntelScheduler.schedule(applicationContext) }
+            val intelPrefs = getSharedPreferences("aegiscope_ipintel_settings", MODE_PRIVATE)
+            if (!intelPrefs.getBoolean("initial_sync_queued", false)) {
+                runCatching {
+                    IpIntelScheduler.refreshInitial(applicationContext)
+                    intelPrefs.edit().putBoolean("initial_sync_queued", true).commit()
+                }
+            }
+            val feedPrefs = getSharedPreferences("aegiscope_ioc_settings", MODE_PRIVATE)
+            if (!feedPrefs.getBoolean("initial_feed_sync_queued", false)) {
+                runCatching {
+                    IocFeedRefreshScheduler.refreshNow(applicationContext)
+                    feedPrefs.edit().putBoolean("initial_feed_sync_queued", true).commit()
+                }
+            }
+        }, "Aegiscope-InitialDataSync").apply {
             isDaemon = true
             start()
         }
